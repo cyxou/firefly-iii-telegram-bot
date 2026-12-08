@@ -35,6 +35,7 @@ labels:
   TO_DEPOSITS: 📥 New deposit
   TO_TRANSFERS: ↔️ New transfer
   SKIP_SOURCE_ACCOUNT: 💵 Skip (cash account)
+  SKIP_CATEGORY: ⏭️ Skip (no category)
   SHOW_DEPOSITS: 📥 Deposits
   SHOW_TRANSFERS: ↔️ Transfers
   SHOW_WITHDRAWALS: 📤 Withdrawals

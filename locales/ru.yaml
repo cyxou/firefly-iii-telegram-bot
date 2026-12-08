@@ -35,6 +35,7 @@ labels:
   TO_DEPOSITS: 📥 Новый доход
   TO_TRANSFERS: ↔️ Новый перевод
   SKIP_SOURCE_ACCOUNT: 💵 Пропустить (наличные)
+  SKIP_CATEGORY: ⏭️ Пропустить (без категории)
   SHOW_DEPOSITS: 📥 Доходы
   SHOW_TRANSFERS: ↔️ Переводы
   SHOW_WITHDRAWALS: 📤 Расходы

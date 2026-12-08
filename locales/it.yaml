@@ -35,6 +35,7 @@ labels:
   TO_DEPOSITS: 📥 Nuovo deposito
   TO_TRANSFERS: ↔️ Nuovo trasferimento
   SKIP_SOURCE_ACCOUNT: 💵 Salta (conto contanti)
+  SKIP_CATEGORY: ⏭️ Salta (senza categoria)
   SHOW_DEPOSITS: 📥 Depositi
   SHOW_TRANSFERS: ↔️ Trasferimenti
   SHOW_WITHDRAWALS: 📤 Prelievi
