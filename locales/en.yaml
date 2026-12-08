@@ -293,6 +293,9 @@ transactions:
     noSuchTransactionAnymore: |
       🤖 This transaction (${id}) does not exist anymore!
       It was probably deleted via the Firefly website.
+    cannotEditSplit: |
+      ❌ This transaction has several splits. The bot can't edit it without damaging the other splits.
+      Please edit it in the Firefly III web interface.
 
 categories:
   listEmpty: No categories yet :(

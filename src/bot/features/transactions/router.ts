@@ -74,7 +74,7 @@ editRoute('amount', async (ctx) => {
   const updated = await applyTransactionUpdate(ctx, flow.transactionId, {
     amount: String(amount),
   })
-  return finishTextEdit(ctx, updated)
+  return updated && finishTextEdit(ctx, updated)
 })
 
 editRoute('description', async (ctx) => {
@@ -82,7 +82,7 @@ editRoute('description', async (ctx) => {
   const description = (ctx.msg?.text ?? '').trim()
   if (!description) return ctx.reply(ctx.i18n.t('transactions.edit.badDescriptionTyped'))
   const updated = await applyTransactionUpdate(ctx, flow.transactionId, { description })
-  return finishTextEdit(ctx, updated)
+  return updated && finishTextEdit(ctx, updated)
 })
 
 editRouter.otherwise((_ctx, next) => next())

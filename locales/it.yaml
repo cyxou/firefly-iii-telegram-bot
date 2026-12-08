@@ -288,6 +288,9 @@ transactions:
     noSuchTransactionAnymore: |
       🤖 La transazione (${id}) non esiste più!
       Probabilmente è stata eliminata dal sito di Firefly.
+    cannotEditSplit: |
+      ❌ Questa transazione ha più suddivisioni. Il bot non può modificarla senza danneggiare le altre.
+      Modificala dall'interfaccia web di Firefly III.
 
 categories:
   listEmpty: Nessuna categoria presente :(
