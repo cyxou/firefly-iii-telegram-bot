@@ -2,7 +2,7 @@
 // (mock transformer, update generators, request queries) and its e2e/helpers.ts
 // (findButton). Prisma-related helpers from the donor are dropped: no database here.
 import type { Update } from '@grammyjs/types'
-import type { Bot as TelegramBot } from 'grammy'
+import type { Bot as TelegramBot, StorageAdapter } from 'grammy'
 import type { Context, SessionData } from '#root/bot/context.js'
 import type { Config } from '#root/config.js'
 import type {
@@ -577,6 +577,7 @@ export function createTestBot(
     settingsStore?: SettingsStore
     settings?: UserSettings // convenience: seeds the default test user 1111111
     firefly?: FireflyService
+    sessionStorage?: StorageAdapter<SessionData> // pass one to read session state back
   } = {},
 ) {
   const config = {
@@ -591,7 +592,7 @@ export function createTestBot(
     logger: options.logger ?? createTestLogger(),
     settingsStore,
     firefly: () => options.firefly ?? createTestFireflyService(),
-    sessionStorage: new MemorySessionStorage<SessionData>(),
+    sessionStorage: options.sessionStorage ?? new MemorySessionStorage<SessionData>(),
   })
   return { bot, config, settingsStore }
 }

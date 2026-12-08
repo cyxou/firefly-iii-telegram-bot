@@ -21,12 +21,16 @@ import { pickAccounts } from './transfer.menu.js'
 // v1 updateFireflyTransaction port: fetch fresh, re-send the FULL split
 // (source/dest/category/currency/date filled from current) — never rely on the
 // API merging absent fields.
+// Returns null when refused (multi-split transaction, see refuseSplitEdit):
+// the user has been told and editFlow is cleared — callers just skip the record.
 export async function applyTransactionUpdate(
   ctx: Context,
   trId: string,
   changes: Partial<TransactionSplitUpdate>,
-): Promise<TransactionRead> {
-  const cur = (await ctx.firefly.getTransaction(trId)).attributes.transactions![0]!
+): Promise<TransactionRead | null> {
+  const splits = (await ctx.firefly.getTransaction(trId)).attributes.transactions!
+  if (splits.length > 1) return refuseSplitEdit(ctx)
+  const cur = splits[0]!
   return ctx.firefly.updateTransaction(trId, {
     source_id: cur.source_id,
     destination_id: cur.destination_id,
@@ -35,6 +39,31 @@ export async function applyTransactionUpdate(
     date: cur.date,
     ...changes,
   })
+}
+
+// GitHub #81: Firefly updates a multi-split group by REPLACING it with the
+// submitted splits, and the bot submits one split with no journal id — every
+// other split is destroyed (reproduced live on v6.7.9; edits without an amount
+// even leave a broken zero-amount journal that 500s every later read). The bot
+// can neither show nor edit splits, so it refuses and points at the web UI.
+// The flow ends here: a live editFlow would keep swallowing text as a prompt
+// answer (the PR #77 bug class).
+async function refuseSplitEdit(ctx: Context): Promise<null> {
+  const flow = ctx.session.editFlow
+  ctx.session.editFlow = undefined
+  const hint = ctx.i18n.t('transactions.edit.cannotEditSplit')
+  if (ctx.callbackQuery) {
+    // explicit empty keyboard: a markup-less edit would re-inject the picker
+    await ctx.editMessageText(hint, { reply_markup: { inline_keyboard: [] } })
+  } else {
+    // amount/description prompt: the ending of a completed text edit
+    if (flow?.promptMessage)
+      await ctx.api
+        .deleteMessage(flow.promptMessage.chatId, flow.promptMessage.messageId)
+        .catch(() => {}) // the prompt may already be gone
+    await ctx.reply(hint)
+  }
+  return null
 }
 
 /** v1 closeEditTransactionMenu: fetch by id and edit the message back into the record. */
@@ -192,7 +221,7 @@ async function onEditCategorySelected(ctx: Context) {
   if (!flow || !categoryId) return staleFlowExit(ctx)
   const updated = await applyTransactionUpdate(ctx, flow.transactionId, { category_id: categoryId })
   ctx.session.editFlow = undefined
-  return showRecord(ctx, updated, true)
+  return updated && showRecord(ctx, updated, true)
 }
 
 // v1: skip the transaction's current destination — a transfer must not be
@@ -232,7 +261,7 @@ async function onEditSourceSelected(ctx: Context) {
     currency_id: account.attributes.currency_id,
   })
   ctx.session.editFlow = undefined
-  return showRecord(ctx, updated, true)
+  return updated && showRecord(ctx, updated, true)
 }
 
 // v1 destination trio verbatim: cash + liabilities + expense; no skip.
@@ -265,7 +294,7 @@ async function onEditDestSelected(ctx: Context) {
   if (!flow || !accId) return staleFlowExit(ctx)
   const updated = await applyTransactionUpdate(ctx, flow.transactionId, { destination_id: accId })
   ctx.session.editFlow = undefined
-  return showRecord(ctx, updated, true)
+  return updated && showRecord(ctx, updated, true)
 }
 
 // ---- delete confirm (owner-approved deviation: v1 deleted instantly) ----
@@ -368,7 +397,7 @@ export const editDateMenu = new Menu<Context>('edit-date', { onMenuOutdated: fal
       onDate: async (c, date) => {
         const updated = await applyTransactionUpdate(c, trId, { date })
         c.session.editFlow = undefined
-        return showRecord(c, updated, true)
+        return updated && showRecord(c, updated, true)
       },
       onBack: (c) => cancelTextPrompt(c),
       backLabel: ctx.i18n.t('labels.CLOSE'),
