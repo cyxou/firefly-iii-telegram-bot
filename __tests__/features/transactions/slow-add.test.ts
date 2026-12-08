@@ -1,3 +1,4 @@
+import type { FireflyService } from '#root/lib/firefly/service.js'
 import { describe, expect, it } from 'vitest'
 import { defaultSettings } from '#root/lib/settings-store.js'
 import {
@@ -18,13 +19,20 @@ const CONFIGURED = defaultSettings({
   fireflyAccessToken: 'x'.repeat(500),
 })
 
+const ERROR_REPLY = 'An error occurred!' // common.errorOccurred (error boundary)
+
+// Service-boundary overrides = the fake Firefly going sideways (e.g. a thrown call)
 async function setup(
   categories = [testCategory('1', 'Food'), testCategory('2', 'Rent'), testCategory('3', 'Fun')],
+  overrides: Partial<FireflyService> = {},
 ) {
-  const firefly = createTestFireflyService({
-    accounts: [testAccount('1', 'Checking', { type: 'asset' })],
-    categories,
-  })
+  const firefly = createTestFireflyService(
+    {
+      accounts: [testAccount('1', 'Checking', { type: 'asset' })],
+      categories,
+    },
+    overrides,
+  )
   const { bot } = createTestBot({ settings: CONFIGURED, firefly })
   const api = setupMockApi(bot)
   await initializeBot(bot)
@@ -72,6 +80,28 @@ describe('slow add (amount only → category picker)', () => {
     expect((edit.payload as any).text).toContain('Food')
   })
 
+  // issue #59: an instance with zero categories must not dead-end the flow
+  it('zero categories → Skip (no category) stores the withdrawal with no category', async () => {
+    const { api, click, sendText, firefly } = await setup([])
+    await sendText('25')
+    await click('⏭️ Skip (no category)')
+    const created = await firefly.listTransactions(
+      'withdrawal' as never,
+      '2000-01-01',
+      '2999-12-31',
+    )
+    expect(created).toHaveLength(1)
+    const split = created[0]!.attributes.transactions![0]!
+    expect(split.category_id).toBeFalsy() // '' — the same "no category" the quick flow sends
+    expect(split.amount).toBe('25')
+    expect(split.source_id).toBe('1')
+    const edit = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    expect((edit.payload as any).text).toContain('25') // picker message → record
+  })
+
   it('picker paginates client-side: 25 categories → 20 on page 1, >> shows the rest', async () => {
     const many = Array.from({ length: 25 }, (_, i) =>
       testCategory(String(i + 1), `Cat ${String(i + 1).padStart(2, '0')}`),
@@ -104,7 +134,45 @@ describe('slow add (amount only → category picker)', () => {
     )
     expect(created).toHaveLength(1) // only the quick one
   })
+
+  // issue #59: an API failure must not look like "no categories" (an empty grid)
+  it('listCategories throws on the first render → error reply, no picker message', async () => {
+    const { api, sendText } = await setup([testCategory('1', 'Food')], {
+      listCategories: async () => {
+        throw new Error('categories API down')
+      },
+    })
+    await sendText('25')
+    const sent = sentTexts(api)
+    expect(sent).toEqual([ERROR_REPLY]) // the "Choose a category" message never goes out
+  })
+
+  it('listCategories throws on a picker click (re-render) → error reply, nothing stored', async () => {
+    let down = false
+    const categories = [testCategory('1', 'Food')]
+    const { api, click, sendText, firefly } = await setup(categories, {
+      listCategories: async () => {
+        if (down) throw new Error('categories API down')
+        return categories
+      },
+    })
+    await sendText('25') // first render is fine, the picker is on screen
+    down = true // then the API goes down while the picker is open
+    await click('Food')
+    // the picker went out first, so the error is the click's re-render failing
+    expect(sentTexts(api)).toEqual(['In which category to add *25*?', ERROR_REPLY])
+    expect(
+      await firefly.listTransactions('withdrawal' as never, '2000-01-01', '2999-12-31'),
+    ).toHaveLength(0)
+  })
 })
+
+function sentTexts(api: ReturnType<typeof setupMockApi>): string[] {
+  return api
+    .getOutgoingRequests()
+    .filter((r) => r.method === 'sendMessage')
+    .map((r) => (r.payload as { text?: string }).text ?? '')
+}
 
 function lastKeyboard(api: ReturnType<typeof setupMockApi>) {
   // menu.update() re-renders via editMessageReplyMarkup — include it
