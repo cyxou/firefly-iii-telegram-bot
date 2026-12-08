@@ -70,6 +70,7 @@ describe('logger err serializer', () => {
     const { lines, logger } = capture()
     logBoth(logger, await httpFailure().catch((error: unknown) => error))
 
+    expect(lines).toHaveLength(2) // one line per form
     for (const line of lines) {
       const { err } = JSON.parse(line)
       expect(err).toMatchObject({
@@ -131,7 +132,14 @@ describe('error boundary', () => {
 
     await bot.handleUpdate(generateMessageUpdate(i18n.t('en', 'labels.ACCOUNTS')))
 
-    expect(lines.some((line) => line.includes('Error while handling update'))).toBe(true)
+    const boundary = lines.find((line) => line.includes('Error while handling update'))
+    expect(boundary).toBeDefined()
+    // the axios error itself reached the boundary, not some other failure
+    expect(JSON.parse(boundary!).err).toMatchObject({
+      type: 'AxiosError',
+      message: 'Request failed with status code 500',
+      status: 500,
+    })
     expect(lines.join('\n')).not.toContain(MARKER)
   })
 })
