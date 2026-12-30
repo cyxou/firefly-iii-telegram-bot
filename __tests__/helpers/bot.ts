@@ -20,7 +20,7 @@ import type {
 import type { SettingsStore, UserSettings } from '#root/lib/settings-store.js'
 import type { Logger } from '#root/logger.js'
 import dayjs from 'dayjs'
-import { MemorySessionStorage } from 'grammy'
+import { MemorySessionStorage, type StorageAdapter } from 'grammy'
 import { pino } from 'pino'
 import { createBot } from '#root/bot/index.js'
 import { createConfig } from '#root/config.js'
@@ -58,11 +58,7 @@ export class MockApiError extends Error {
 // messages" — same edit semantics. Widgets (Bot API 10.4) follow suit:
 // editMessageWidgetData edits a sent widget's state.
 const SEND_METHODS = new Set(['sendMessage', 'sendRichMessage', 'sendWidget'])
-const EDIT_METHODS = new Set([
-  'editMessageText',
-  'editMessageReplyMarkup',
-  'editMessageWidgetData',
-])
+const EDIT_METHODS = new Set(['editMessageText', 'editMessageReplyMarkup', 'editMessageWidgetData'])
 
 // Setup mock API for a bot instance - captures all outgoing API calls.
 // Mirrors Telegram's edit semantics: messages the bot never sent cannot be
@@ -161,9 +157,12 @@ export async function initializeBot(bot: TelegramBot<Context>) {
     can_join_groups: true,
     can_read_all_group_messages: true,
     supports_inline_queries: false,
+    supports_guest_queries: false,
+    needs_inline_query_location: false,
     can_connect_to_business: false,
     has_main_web_app: false,
     has_topics_enabled: false,
+    has_topic_sidebar: false,
     allows_users_to_create_topics: false,
     can_manage_bots: false,
     supports_join_request_queries: false,
@@ -255,27 +254,25 @@ export function generateCallbackQueryUpdate(
 }
 
 // Generate a Bot API 10.4 widget_query update (original in the private chat).
-// Cast: Update lacks widget_query until grammY ships 10.4 types — same gap the
-// src-side bridge (bot/helpers/widget-api.ts) papers over.
 export function generateWidgetQueryUpdate(
   data: string,
-  options: { messageId?: number } = {},
+  options: { messageId?: number; userId?: number } = {},
 ): Update {
-  const { messageId = 5000 } = options
+  const { messageId = 5000, userId = 1111111 } = options
 
   return {
     update_id: 10000,
     widget_query: {
       id: '8123456789',
       from: {
-        id: 1111111,
+        id: userId,
         first_name: 'Test',
         last_name: 'User',
         username: 'test_user',
         is_bot: false,
       },
       chat: {
-        id: 1111111,
+        id: userId,
         type: 'private',
         first_name: 'Test',
         last_name: 'User',
@@ -283,9 +280,11 @@ export function generateWidgetQueryUpdate(
       },
       message_id: messageId,
       chat_instance: 'test_instance',
+      // what Telegram sends for a plain data request (seen live on the test server)
+      type: { type: 'data' },
       data,
     },
-  } as unknown as Update
+  }
 }
 
 // Helper to check if payload has text property
@@ -615,6 +614,7 @@ export function createTestBot(
     settingsStore?: SettingsStore
     settings?: UserSettings // convenience: seeds the default test user 1111111
     firefly?: FireflyService
+    sessionStorage?: StorageAdapter<SessionData> // inject a failing store to test the error boundary
   } = {},
 ) {
   const config = {
@@ -629,7 +629,7 @@ export function createTestBot(
     logger: options.logger ?? createTestLogger(),
     settingsStore,
     firefly: () => options.firefly ?? createTestFireflyService(),
-    sessionStorage: new MemorySessionStorage<SessionData>(),
+    sessionStorage: options.sessionStorage ?? new MemorySessionStorage<SessionData>(),
   })
   return { bot, config, settingsStore }
 }

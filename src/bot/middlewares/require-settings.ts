@@ -1,7 +1,6 @@
 import type { Middleware } from 'grammy'
 import type { Context } from '#root/bot/context.js'
 import { createMainKeyboard } from '#root/bot/helpers/keyboard.js'
-import { widgetQueryOf } from '#root/bot/helpers/widget-api.js'
 
 // Gate for every Firefly-dependent feature. Mounted ONCE in createBot, after
 // the start+settings features (which must stay reachable unconfigured) and
@@ -14,7 +13,7 @@ import { widgetQueryOf } from '#root/bot/helpers/widget-api.js'
 // widget to time out.
 export function requireSettings(): Middleware<Context> {
   return async (ctx, next) => {
-    if (ctx.callbackQuery || widgetQueryOf(ctx.update)) return next()
+    if (ctx.callbackQuery || ctx.widgetQuery) return next()
     if (!ctx.settings?.fireflyUrl) {
       return ctx.reply(ctx.i18n.t('mdlwr.noFireflyURLFound'), {
         parse_mode: 'Markdown',

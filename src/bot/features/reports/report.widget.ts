@@ -5,17 +5,11 @@
 // answerWidgetQuery (≤1024 B JSON, instant client redraw) → best-effort
 // editMessageWidgetData so the message renders fresh without any request.
 import type { Context } from '#root/bot/context.js'
-import type { WidgetQuery } from '#root/bot/helpers/widget-api.js'
+import type { Filter } from 'grammy'
 import type { WidgetUiLabels } from './report.widget.html.js'
 import dayjs from 'dayjs'
 import { monthLabel } from '#root/bot/helpers/date.js'
 import { AccountTypeFilter } from '#root/lib/firefly/service.js'
-import {
-  answerWidgetQuery,
-  editMessageWidgetData,
-  sendWidget,
-  widgetQueryOf,
-} from '#root/bot/helpers/widget-api.js'
 import {
   assertWidgetHtmlFits,
   buildReportsWidgetHtml,
@@ -238,9 +232,7 @@ export async function sendReportsWidget(ctx: Context) {
   // the fixture-based test can't see the user's real (unbounded) fireflyUrl
   const html = buildReportsWidgetHtml(uiLabels(ctx), ctx.settings!.fireflyUrl!)
   assertWidgetHtmlFits(html)
-  await sendWidget(ctx.api, {
-    chat_id: ctx.chat!.id,
-    html,
+  await ctx.replyWithWidget(html, {
     caption: state.T,
     allow_queries: true,
     chat_data: widgetStateJson(state),
@@ -268,9 +260,10 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-async function handleWidgetQuery(ctx: Context, query: WidgetQuery) {
-  const fail = async (reason: string) =>
-    answerWidgetQuery(ctx.api, query.id, JSON.stringify({ e: reason }))
+/** Mounted in reportsFeature on 'widget_query' — consumes the update, never calls next. */
+export async function handleWidgetQuery(ctx: Filter<Context, 'widget_query'>) {
+  const query = ctx.widgetQuery
+  const fail = (reason: string) => ctx.answerWidgetQuery({ data: JSON.stringify({ e: reason }) })
 
   if (!ctx.settings?.fireflyUrl || !ctx.settings.fireflyAccessToken) return fail('settings')
   const parsed = parseWidgetRequest(query.data)
@@ -281,14 +274,11 @@ async function handleWidgetQuery(ctx: Context, query: WidgetQuery) {
       ANSWER_DEADLINE_MS,
     )
     const json = widgetStateJson(state)
-    await answerWidgetQuery(ctx.api, query.id, json)
+    await ctx.answerWidgetQuery({ data: json })
+    // the alias derives chat_id/message_id from the query (ctx.chatId/ctx.msgId)
     if (query.chat && query.message_id !== undefined) {
       try {
-        await editMessageWidgetData(ctx.api, {
-          chat_id: query.chat.id,
-          message_id: query.message_id,
-          chat_data: json,
-        })
+        await ctx.editMessageWidgetData({ chat_data: json })
       } catch (error) {
         // "message is not modified" on identical state — same tolerance as
         // editMessageText. Anything else logs at debug; the answer already
@@ -301,14 +291,5 @@ async function handleWidgetQuery(ctx: Context, query: WidgetQuery) {
     // disguised as a Firefly outage
     ctx.logger.warn(error, 'widget query failed')
     return fail('firefly')
-  }
-}
-
-/** Mounted inside reportsFeature: consumes widget_query updates, nothing else. */
-export function widgetQueryMiddleware() {
-  return async (ctx: Context, next: () => Promise<void>) => {
-    const query = widgetQueryOf(ctx.update)
-    if (!query) return next()
-    await handleWidgetQuery(ctx, query)
   }
 }

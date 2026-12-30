@@ -1,12 +1,11 @@
 // /widget end to end through the real middleware chain: the send, the
 // stateless widget_query flow (answer → persist), and the never-leave-a-
 // query-unanswered rule (Telegram times the widget out after 15 s).
-import type { BotError } from 'grammy'
-import type { Context } from '#root/bot/context.js'
 import { randomBytes } from 'node:crypto'
 import dayjs from 'dayjs'
+import { MemorySessionStorage } from 'grammy'
 import { describe, expect, it } from 'vitest'
-import { errorHandler } from '#root/bot/handlers/error.js'
+import type { SessionData } from '#root/bot/context.js'
 import { defaultSettings } from '#root/lib/settings-store.js'
 import type { OutgoingRequest } from '../../helpers/bot.js'
 import {
@@ -53,6 +52,7 @@ async function setup(
     requests().find((r) => r.method === 'sendWidget') as
       | (OutgoingRequest & {
           payload: {
+            chat_id?: number
             html: string
             caption?: string
             chat_data?: string
@@ -77,6 +77,8 @@ describe('reports widget', () => {
   it('/widget sends a querying widget with a valid ≤1024 B state and a caption', async () => {
     const { widget } = await setup()
     const sent = await widget()
+    // ctx.replyWithWidget targets the chat the command came from
+    expect(sent.payload.chat_id).toBe(1111111)
     expect(sent.payload.allow_queries).toBe(true)
     expect(sent.payload.caption).toBeTypeOf('string')
     expect(sent.payload.html).toContain('TelegramWidget')
@@ -116,8 +118,12 @@ describe('reports widget', () => {
     expect(state.cur).toBe('EUR')
 
     const edit = requests().find((r) => r.method === 'editMessageWidgetData')
-    expect(edit).toBeDefined()
-    expect((edit!.payload as { chat_data?: string }).chat_data).toBe(answerPayload.data)
+    // ctx.editMessageWidgetData derives the target from the query itself
+    expect(edit?.payload).toEqual({
+      chat_id: 1111111,
+      message_id: sent.resultMessageId,
+      chat_data: answerPayload.data,
+    })
     // the guide's rule: answer first (instant redraw), commit the state after
     expect(requests().indexOf(answers()[0]!)).toBeLessThan(requests().indexOf(edit!))
   })
@@ -188,30 +194,42 @@ describe('reports widget', () => {
   })
 
   it('answers a widget query even when the failure predates the reports feature', async () => {
-    // errorHandler is the last line of defense for the 15 s answer rule —
-    // unit-drive it with a widget_query update that blew up mid-middleware
-    const answers: { method: string; payload: unknown }[] = []
-    const replies: string[] = []
-    const fakeCtx = {
-      update: generateWidgetQueryUpdate('v:monthly@2026-01'),
-      api: {
-        raw: {
-          answerWidgetQuery: async (p: unknown) => {
-            answers.push({ method: 'answerWidgetQuery', payload: p })
-            return { ok: true }
-          },
-        },
-      },
-      logger: { error: () => {}, warn: () => {}, debug: () => {} },
-      reply: async (text: string) => {
-        replies.push(text)
-        return {}
-      },
-      i18n: { t: (key: string) => `t:${key}` },
+    // A dead session store throws inside the session middleware — above every
+    // feature, inside the error boundary. errorHandler is the last line of
+    // defense for the 15 s answer rule.
+    const sessionStorage = new MemorySessionStorage<SessionData>()
+    sessionStorage.read = () => {
+      throw new Error('redis down')
     }
-    await errorHandler({ ctx: fakeCtx, error: new Error('redis down') } as unknown as BotError<Context>)
+    const { bot } = createTestBot({
+      settings: CONFIGURED,
+      sessionStorage,
+      firefly: createTestFireflyService(MONTH_FIXTURES),
+    })
+    const api = setupMockApi(bot)
+    await initializeBot(bot)
+    await bot.handleUpdate(generateWidgetQueryUpdate('v:monthly@2026-01'))
+
+    const answers = api.getOutgoingRequests().filter((r) => r.method === 'answerWidgetQuery')
     expect(answers).toHaveLength(1)
-    expect((answers[0]!.payload as { data?: string }).data).toContain('"e"')
-    expect(replies).toEqual(['t:common.errorOccurred'])
+    expect(answers[0]!.payload).toEqual({
+      widget_query_id: '8123456789',
+      data: '{"e":"error"}',
+    })
+  })
+
+  it('holds widget queries to the allowlist — a stranger gets nothing', async () => {
+    // The tapper is ctx.from, derived by grammY from widget_query.from: the
+    // access check must see the user who tapped, not skip for lack of a sender
+    const { bot } = createTestBot({
+      settings: CONFIGURED,
+      config: { allowedUserIds: [1111111] },
+      firefly: createTestFireflyService(MONTH_FIXTURES),
+    })
+    const api = setupMockApi(bot)
+    await initializeBot(bot)
+    await bot.handleUpdate(generateWidgetQueryUpdate('v:monthly@2026-01', { userId: 2222222 }))
+
+    expect(api.getOutgoingRequests()).toEqual([]) // no answer, no data
   })
 })
