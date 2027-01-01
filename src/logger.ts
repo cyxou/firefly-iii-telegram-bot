@@ -1,6 +1,7 @@
 import type { LoggerOptions, TransportTargetOptions } from 'pino'
 import process from 'node:process'
 import { pino } from 'pino'
+import { isAxiosError } from 'axios'
 
 // Reads env directly (not config) so the logger never depends on the config
 // singleton — logger must be importable by bare scripts without full env.
@@ -40,33 +41,16 @@ if (process.env.LOG_FILE) {
 // is serialized exactly as before.
 function serializeError(err: unknown) {
   const serialized = pino.stdSerializers.err(err as Error)
-  if (!isHttpError(err)) return serialized
+  if (!isAxiosError(err)) return serialized
   return {
     type: serialized.type,
     message: serialized.message,
     stack: serialized.stack,
     code: err.code,
-    status: err.status ?? err.response?.status,
+    status: err.status,
     method: err.config?.method,
     url: err.config?.url,
   }
-}
-
-// Detected by shape rather than by class: `config` is where the headers live,
-// and `request` and `response` embed the request too.
-interface HttpError {
-  code?: string
-  status?: number
-  config?: { method?: string; url?: string }
-  response?: { status?: number }
-}
-
-function isHttpError(err: unknown): err is HttpError {
-  return (
-    typeof err === 'object' &&
-    err !== null &&
-    ['config', 'request', 'response'].some((key) => key in err)
-  )
 }
 
 // Exported for tests: a transport cannot be combined with a stream, so a test

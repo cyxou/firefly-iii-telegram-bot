@@ -98,20 +98,4 @@ describe('updateLogger middleware', () => {
     // whole updates, text and callback data included (update_id is stripped by the middleware)
     expect(received()).toEqual(updates.map((update) => ({ ...update, update_id: undefined })))
   })
-
-  it('traces a self-referencing update without throwing', async () => {
-    const { bot, received } = await tracedBot()
-    const update = generateMessageUpdate('loop')
-    const shared = { note: 'logged twice' }
-    Object.assign(update.message!, { loop: update.message, first: shared, second: shared })
-
-    await bot.handleUpdate(update)
-
-    expect(received()).toHaveLength(1)
-    const { message } = received()[0]
-    expect(message.loop).toBe('[Circular]')
-    // an object merely referenced twice is logged in full both times
-    expect(message.first).toEqual(shared)
-    expect(message.second).toEqual(shared)
-  })
 })

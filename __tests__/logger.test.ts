@@ -53,24 +53,12 @@ function logBoth(logger: Logger, err: unknown) {
 }
 
 describe('logger err serializer', () => {
-  it.each(['merging object', 'bare argument'] as const)(
-    'never logs the token of an HTTP-client error passed as %s',
-    async (form) => {
-      const err = await httpFailure().catch((error: unknown) => error)
-      const { lines, logger } = capture()
-      if (form === 'merging object') logger.error({ err }, 'Error while handling update')
-      else logger.error(err)
-
-      expect(lines.length).toBeGreaterThan(0)
-      expect(lines.join('\n')).not.toContain(MARKER)
-    },
-  )
-
-  it('still says which call failed', async () => {
+  it('never logs the token and still says which call failed', async () => {
     const { lines, logger } = capture()
     logBoth(logger, await httpFailure().catch((error: unknown) => error))
 
     expect(lines).toHaveLength(2) // one line per form
+    expect(lines.join('\n')).not.toContain(MARKER)
     for (const line of lines) {
       const { err } = JSON.parse(line)
       expect(err).toMatchObject({
@@ -96,20 +84,14 @@ describe('logger err serializer', () => {
   })
 
   it('logs a plain Error exactly as pino does by default', () => {
-    const production = capture()
-    const stock = capture({})
+    const production = capture({ ...loggerOptions, timestamp: false })
+    const stock = capture({ timestamp: false })
     // carries an extra enumerable property: still copied, like pino does
     const error = Object.assign(new Error('boom'), { code: 'E_BOOM' })
     for (const logger of [production.logger, stock.logger]) logBoth(logger, error)
 
-    const withoutTime = (lines: string[]) =>
-      lines.map((line) => {
-        const parsed = JSON.parse(line)
-        delete parsed.time // the only field that may differ
-        return parsed
-      })
-    const logged = withoutTime(production.lines)
-    expect(logged).toEqual(withoutTime(stock.lines))
+    const logged = production.lines.map((line) => JSON.parse(line))
+    expect(logged).toEqual(stock.lines.map((line) => JSON.parse(line)))
     expect(logged[0].err).toMatchObject({ type: 'Error', message: 'boom', code: 'E_BOOM' })
     expect(logged[0].err.stack).toContain('boom')
   })

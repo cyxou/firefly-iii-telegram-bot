@@ -20,40 +20,28 @@ const CREDENTIAL_RUN = /[A-Za-z0-9_-]{32,}/g
 
 /**
  * Structural copy of JSON-shaped data with credential-shaped strings masked.
- * Never throws: a back-reference becomes '[Circular]', as in pino's own output.
  */
-function maskCredentials(value: unknown, ancestors = new WeakSet<object>()): unknown {
+function maskCredentials(value: unknown): unknown {
   if (typeof value === 'string') return value.replace(CREDENTIAL_RUN, '[redacted]')
+  if (Array.isArray(value)) return value.map(maskCredentials)
   if (value === null || typeof value !== 'object') return value
-  if (ancestors.has(value)) return '[Circular]'
-  if (Array.isArray(value)) {
-    ancestors.add(value)
-    const copy = value.map((item) => maskCredentials(item, ancestors))
-    ancestors.delete(value)
-    return copy
-  }
   const proto = Object.getPrototypeOf(value)
   if (proto !== Object.prototype && proto !== null) return value // not a plain object: as is
-  ancestors.add(value)
-  const copy = Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, maskCredentials(item, ancestors)]),
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, maskCredentials(item)]),
   )
-  ancestors.delete(value)
-  return copy
 }
 
 export function updateLogger(): Middleware<Context> {
   return async (ctx, next) => {
-    const trace = ctx.logger.isLevelEnabled('debug')
     const transformer: Transformer = (previous, method, payload, signal) => {
-      if (trace)
-        ctx.logger.debug({ msg: 'Bot API call', method, payload: maskCredentials(payload) })
+      ctx.logger.debug({ msg: 'Bot API call', method, payload: maskCredentials(payload) })
       return previous(method, payload, signal)
     }
     ctx.api.config.use(transformer)
 
     const { update_id, ...update } = ctx.update
-    if (trace) ctx.logger.debug({ msg: 'Update received', update: maskCredentials(update) })
+    ctx.logger.debug({ msg: 'Update received', update: maskCredentials(update) })
 
     const startTime = performance.now()
     try {
