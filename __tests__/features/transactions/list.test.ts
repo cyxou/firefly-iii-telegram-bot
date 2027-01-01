@@ -125,6 +125,30 @@ describe('transactions list', () => {
     expect(markdown).toContain('No transactions')
   })
 
+  it('#80: keyboard re-opens today after navigating away; tab sticky, navigation intact', async () => {
+    const yesterday = dayjs(TODAY).subtract(1, 'day')
+    const { bot, api, click } = await setup()
+    // issue repro: open the list, switch tab, navigate a day back — this leaves
+    // the last-viewed day in the session (lists.transactions.date)
+    await sendTransactionsLabel(bot)
+    await click(i18n.t('en', 'labels.SHOW_DEPOSITS'))
+    await click(`<< ${yesterday.format('ll')}`)
+    const back = getLastRichMarkdown(api.getOutgoingRequests())!
+    expect(back).toContain(yesterday.format('LL'))
+    expect(back).toContain('No transactions')
+    // the keyboard must open today, not that day — and keep the tab
+    await sendTransactionsLabel(bot)
+    const reopened = getLastRichMarkdown(api.getOutgoingRequests())!
+    expect(reopened).toContain(dayjs(TODAY).format('LL'))
+    expect(reopened).toContain('Salary')
+    expect(reopened).not.toContain('Coffee')
+    // in-list navigation still moves the session day, from the re-opened list
+    await click(`<< ${yesterday.format('ll')}`)
+    expect(getLastRichMarkdown(api.getOutgoingRequests())).toContain(yesterday.format('LL'))
+    await click(`${dayjs(TODAY).format('ll')} >>`)
+    expect(getLastRichMarkdown(api.getOutgoingRequests())).toContain('Salary')
+  })
+
   it('dONE deletes the list message', async () => {
     const { bot, api, click } = await setup()
     await sendTransactionsLabel(bot)

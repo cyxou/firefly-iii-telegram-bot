@@ -27,9 +27,13 @@ transactionsFeature.use(editRouter)
 // hears ABOVE on('message:text') — the main-keyboard label must not be parsed
 // as a transaction amount
 for (const locale of locales) {
-  transactionsFeature.hears(i18n.t(locale, 'labels.TRANSACTIONS'), async (ctx) =>
-    showTransactions(ctx, false),
-  )
+  transactionsFeature.hears(i18n.t(locale, 'labels.TRANSACTIONS'), async (ctx) => {
+    // #80: the keyboard opens today. The session day is for in-list navigation
+    // (tab / << / >>) only and never ages out (every render re-persists it), so
+    // drop it: listState's fresh-session fallback yields today. Tab stays sticky.
+    if (ctx.session.lists?.transactions) ctx.session.lists.transactions.date = undefined
+    return showTransactions(ctx, false)
+  })
 }
 
 transactionsFeature.on('message:text', handleAddText)
