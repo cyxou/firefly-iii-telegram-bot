@@ -59,4 +59,11 @@ describe('architecture rules', () => {
     }
     expect(readFileSync('package.json', 'utf8')).not.toContain('@grammyjs/conversations')
   })
+
+  it('boot error names the Redis target via redisTarget, never a raw REDIS_URL', () => {
+    // REDIS_URL may carry a password and the message goes to the log.
+    const main = readFileSync('src/main.ts', 'utf8')
+    expect(main).not.toMatch(/\$\{REDIS_URL\b/)
+    expect(main).toContain('${redisTarget(REDIS_URL)}')
+  })
 })
