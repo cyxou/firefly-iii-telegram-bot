@@ -1,5 +1,5 @@
 import dayjs from 'dayjs'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { i18n } from '#root/bot/i18n.js'
 import { defaultSettings } from '#root/lib/settings-store.js'
 import {
@@ -37,8 +37,10 @@ async function setup(
     }),
   ],
 ) {
-  const firefly = createTestFireflyService({ transactions })
-  const { bot } = createTestBot({ settings: CONFIGURED, firefly })
+  const { bot } = createTestBot({
+    settings: CONFIGURED,
+    firefly: createTestFireflyService({ transactions }),
+  })
   const api = setupMockApi(bot)
   await initializeBot(bot)
   const click = async (label: string) => {
@@ -46,7 +48,7 @@ async function setup(
     if (!btn) throw new Error(`button not found: ${label}`)
     await bot.handleUpdate(generateCallbackQueryUpdate(btn.data, { messageId: btn.messageId }))
   }
-  return { bot, api, click, firefly }
+  return { bot, api, click }
 }
 
 function sendTransactionsLabel(bot: Awaited<ReturnType<typeof setup>>['bot']) {
@@ -125,41 +127,26 @@ describe('transactions list', () => {
 
   it('#80: keyboard re-opens today after navigating away; tab sticky, navigation intact', async () => {
     const yesterday = dayjs(TODAY).subtract(1, 'day')
-    const { bot, api, click, firefly } = await setup([
-      testTransaction('Salary', {
-        type: 'deposit',
-        amount: '1000',
-        date: `${TODAY}T09:00:00+00:00`,
-      }),
-      testTransaction('Old wage', {
-        type: 'deposit',
-        amount: '900',
-        date: `${yesterday.format('YYYY-MM-DD')}T09:00:00+00:00`,
-      }),
-    ])
-    const list = vi.spyOn(firefly, 'listTransactions')
+    const { bot, api, click } = await setup()
     // issue repro: open the list, switch tab, navigate a day back — this leaves
     // the last-viewed day in the session (lists.transactions.date)
     await sendTransactionsLabel(bot)
     await click(i18n.t('en', 'labels.SHOW_DEPOSITS'))
     await click(`<< ${yesterday.format('ll')}`)
-    expect(getLastRichMarkdown(api.getOutgoingRequests())).toContain(yesterday.format('LL'))
+    const back = getLastRichMarkdown(api.getOutgoingRequests())!
+    expect(back).toContain(yesterday.format('LL'))
+    expect(back).toContain('No transactions')
     // the keyboard must open today, not that day — and keep the tab
     await sendTransactionsLabel(bot)
-    expect(list).toHaveBeenLastCalledWith('deposit', TODAY, TODAY)
     const reopened = getLastRichMarkdown(api.getOutgoingRequests())!
     expect(reopened).toContain(dayjs(TODAY).format('LL'))
     expect(reopened).toContain('Salary')
-    expect(reopened).not.toContain('Old wage')
+    expect(reopened).not.toContain('Coffee')
     // in-list navigation still moves the session day, from the re-opened list
     await click(`<< ${yesterday.format('ll')}`)
-    expect(list).toHaveBeenLastCalledWith(
-      'deposit',
-      yesterday.format('YYYY-MM-DD'),
-      yesterday.format('YYYY-MM-DD'),
-    )
+    expect(getLastRichMarkdown(api.getOutgoingRequests())).toContain(yesterday.format('LL'))
     await click(`${dayjs(TODAY).format('ll')} >>`)
-    expect(list).toHaveBeenLastCalledWith('deposit', TODAY, TODAY)
+    expect(getLastRichMarkdown(api.getOutgoingRequests())).toContain('Salary')
   })
 
   it('dONE deletes the list message', async () => {
