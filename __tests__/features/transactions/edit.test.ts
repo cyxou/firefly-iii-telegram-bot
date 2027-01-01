@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { defaultSettings } from '#root/lib/settings-store.js'
 import {
   createTestBot,
@@ -6,6 +6,7 @@ import {
   findButton,
   generateCallbackQueryUpdate,
   generateMessageUpdate,
+  getLastMessage,
   initializeBot,
   setupMockApi,
   testAccount,
@@ -36,8 +37,15 @@ async function setupEdit() {
     if (!btn) throw new Error(`button not found: ${label}`)
     await bot.handleUpdate(generateCallbackQueryUpdate(btn.data, { messageId: btn.messageId }))
   }
+  // a calendar day: today renders as 'N*' (v1)
+  const clickDay = async (day: string) => {
+    const btn =
+      findButton(api.getOutgoingRequests(), day) ?? findButton(api.getOutgoingRequests(), `${day}*`)
+    if (!btn) throw new Error(`day button not found: ${day}`)
+    await bot.handleUpdate(generateCallbackQueryUpdate(btn.data, { messageId: btn.messageId }))
+  }
   const send = (text: string) => bot.handleUpdate(generateMessageUpdate(text))
-  return { bot, api, firefly, click, send }
+  return { bot, api, firefly, click, clickDay, send }
 }
 
 describe('record menu + edit shell', () => {
@@ -328,13 +336,9 @@ describe('edit date (stateless calendar)', () => {
   })
 
   it('picking a day updates the transaction date', async () => {
-    const { api, bot, click, send, firefly } = await setupEdit()
+    const { clickDay, click, send, firefly } = await setupEdit()
     await openCalendar(click, send)
-    const day15 =
-      findButton(api.getOutgoingRequests(), '15') ?? findButton(api.getOutgoingRequests(), '15*')
-    await bot.handleUpdate(
-      generateCallbackQueryUpdate(day15!.data, { messageId: day15!.messageId }),
-    )
+    await clickDay('15')
     const split = (
       await firefly.listTransactions('withdrawal' as never, '2000-01-01', '2999-12-31')
     )[0]!.attributes.transactions![0]!
@@ -390,5 +394,56 @@ describe('delete confirmation', () => {
       await firefly.listTransactions('withdrawal' as never, '2000-01-01', '2999-12-31'),
     ).toHaveLength(0)
     expect(api.getOutgoingRequests().some((r) => r.method === 'deleteMessage')).toBe(true)
+  })
+})
+
+// GitHub #81: Firefly replaces a multi-split group with whatever splits an
+// update submits, and the bot submits exactly one (no journal id) — the other
+// splits are destroyed (reproduced live on v6.7.9). The bot can neither show
+// nor edit splits, so every edit path refuses and points at the web UI.
+describe('multi-split transaction: every edit path refuses', () => {
+  type Tools = Awaited<ReturnType<typeof setupEdit>>
+  const entries: [entry: string, apply: (t: Tools) => Promise<unknown>][] = [
+    ['💸 Amount', (t) => t.send('30')],
+    ['📝 Description', (t) => t.send('Beer')],
+    ['🔖 Category', (t) => t.click('Food')],
+    ['📤 Source account', (t) => t.click('EUR wallet')],
+    ['📥 Destination account', (t) => t.click('Cash wallet')],
+    ['📆 Date', (t) => t.clickDay('15')],
+  ]
+
+  it.each(entries)('%s: no update call, web-UI hint, editFlow cleared', async (entry, apply) => {
+    const t = await setupEdit()
+    const { api, firefly } = t
+    await t.send('Groceries 25') // the record message carries ✏️ Edit
+    const stored = await firefly.getTransaction('200')
+    const first = stored.attributes.transactions![0]!
+    // a second split added in the web UI after the bot sent the record
+    stored.attributes.transactions!.push({
+      ...first,
+      transaction_journal_id: '2',
+      description: 'Second split',
+      amount: '5',
+    })
+    const update = vi.spyOn(firefly, 'updateTransaction')
+
+    await t.click('✏️ Edit')
+    await t.click(entry)
+    await apply(t)
+
+    expect(update).not.toHaveBeenCalled()
+    expect(stored.attributes.transactions!.map((s) => [s.description, s.amount])).toEqual([
+      ['Groceries', '25'],
+      ['Second split', '5'],
+    ])
+    expect(getLastMessage(api.getOutgoingRequests())?.text).toContain('several splits')
+    // pickers: the hint replaces the picker and no keyboard remains to resume
+    // the flow; prompts: the hint is a fresh reply
+    expect(
+      (api.getOutgoingRequests().at(-1)!.payload as any).reply_markup?.inline_keyboard ?? [],
+    ).toEqual([])
+    const store = vi.spyOn(firefly, 'storeTransaction')
+    await t.send('Coffee 3') // parsed as a new quick add, not swallowed as a prompt answer
+    expect(store).toHaveBeenCalledTimes(1)
   })
 })

@@ -4,7 +4,7 @@ import { Router } from '@grammyjs/router'
 import { parseAmountInput } from '#root/bot/helpers/amount.js'
 import { ResourceNotFoundError } from '#root/lib/errors.js'
 import { buildSplit } from './create.js'
-import { applyTransactionUpdate } from './edit.menu.js'
+import { applyTransactionUpdate, endTextPrompt } from './edit.menu.js'
 import { showRecord } from './record.js'
 
 // Keyed on this flow's OWN session field — flows cannot re-point each other.
@@ -28,10 +28,7 @@ transactionsRouter.otherwise((_ctx, next) => next())
 export const editRouter = new Router<Context>((ctx) => ctx.session.editFlow?.step)
 
 async function finishTextEdit(ctx: Context, updated: TransactionRead) {
-  const flow = ctx.session.editFlow!
-  if (flow.promptMessage)
-    await ctx.api.deleteMessage(flow.promptMessage.chatId, flow.promptMessage.messageId)
-  ctx.session.editFlow = undefined
+  await endTextPrompt(ctx)
   return showRecord(ctx, updated, false) // fresh reply (foreign-amount precedent)
 }
 
@@ -40,14 +37,10 @@ async function finishTextEdit(ctx: Context, updated: TransactionRead) {
 // throw with editFlow still set — and this router sits ABOVE the add/hears
 // text handlers, so the dead flow permanently claimed ALL text input.
 async function dropStaleEditFlow(ctx: Context): Promise<void> {
-  const flow = ctx.session.editFlow!
-  ctx.session.editFlow = undefined
-  if (flow.promptMessage)
-    await ctx.api
-      .deleteMessage(flow.promptMessage.chatId, flow.promptMessage.messageId)
-      .catch(() => {}) // stale prompt may already be gone
-  await ctx.reply(
-    ctx.i18n.t('transactions.edit.noSuchTransactionAnymore', { id: flow.transactionId }),
+  const { transactionId } = ctx.session.editFlow!
+  await endTextPrompt(
+    ctx,
+    ctx.i18n.t('transactions.edit.noSuchTransactionAnymore', { id: transactionId }),
   )
 }
 
@@ -74,7 +67,7 @@ editRoute('amount', async (ctx) => {
   const updated = await applyTransactionUpdate(ctx, flow.transactionId, {
     amount: String(amount),
   })
-  return finishTextEdit(ctx, updated)
+  return updated && finishTextEdit(ctx, updated)
 })
 
 editRoute('description', async (ctx) => {
@@ -82,7 +75,7 @@ editRoute('description', async (ctx) => {
   const description = (ctx.msg?.text ?? '').trim()
   if (!description) return ctx.reply(ctx.i18n.t('transactions.edit.badDescriptionTyped'))
   const updated = await applyTransactionUpdate(ctx, flow.transactionId, { description })
-  return finishTextEdit(ctx, updated)
+  return updated && finishTextEdit(ctx, updated)
 })
 
 editRouter.otherwise((_ctx, next) => next())
