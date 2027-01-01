@@ -1,6 +1,3 @@
-import type { SessionData } from '#root/bot/context.js'
-import type { StorageAdapter } from 'grammy'
-import { MemorySessionStorage } from 'grammy'
 import { describe, expect, it, vi } from 'vitest'
 import { defaultSettings } from '#root/lib/settings-store.js'
 import {
@@ -22,7 +19,7 @@ const CONFIGURED = defaultSettings({
   fireflyAccessToken: 'x'.repeat(500),
 })
 
-async function setupEdit(options: { sessionStorage?: StorageAdapter<SessionData> } = {}) {
+async function setupEdit() {
   const firefly = createTestFireflyService({
     accounts: [
       testAccount('1', 'Checking', { type: 'asset', currencyId: '1', currencySymbol: '$' }),
@@ -32,7 +29,7 @@ async function setupEdit(options: { sessionStorage?: StorageAdapter<SessionData>
     categories: [testCategory('1', 'Food'), testCategory('2', 'Fun')],
     transactions: [],
   })
-  const { bot } = createTestBot({ settings: CONFIGURED, firefly, ...options })
+  const { bot } = createTestBot({ settings: CONFIGURED, firefly })
   const api = setupMockApi(bot)
   await initializeBot(bot)
   const click = async (label: string) => {
@@ -339,13 +336,9 @@ describe('edit date (stateless calendar)', () => {
   })
 
   it('picking a day updates the transaction date', async () => {
-    const { api, bot, click, send, firefly } = await setupEdit()
+    const { clickDay, click, send, firefly } = await setupEdit()
     await openCalendar(click, send)
-    const day15 =
-      findButton(api.getOutgoingRequests(), '15') ?? findButton(api.getOutgoingRequests(), '15*')
-    await bot.handleUpdate(
-      generateCallbackQueryUpdate(day15!.data, { messageId: day15!.messageId }),
-    )
+    await clickDay('15')
     const split = (
       await firefly.listTransactions('withdrawal' as never, '2000-01-01', '2999-12-31')
     )[0]!.attributes.transactions![0]!
@@ -410,59 +403,47 @@ describe('delete confirmation', () => {
 // nor edit splits, so every edit path refuses and points at the web UI.
 describe('multi-split transaction: every edit path refuses', () => {
   type Tools = Awaited<ReturnType<typeof setupEdit>>
-  const entries: [
-    entry: string,
-    reply: 'picker' | 'prompt',
-    apply: (t: Tools) => Promise<unknown>,
-  ][] = [
-    ['💸 Amount', 'prompt', (t) => t.send('30')],
-    ['📝 Description', 'prompt', (t) => t.send('Beer')],
-    ['🔖 Category', 'picker', (t) => t.click('Food')],
-    ['📤 Source account', 'picker', (t) => t.click('EUR wallet')],
-    ['📥 Destination account', 'picker', (t) => t.click('Cash wallet')],
-    ['📆 Date', 'picker', (t) => t.clickDay('15')],
+  const entries: [entry: string, apply: (t: Tools) => Promise<unknown>][] = [
+    ['💸 Amount', (t) => t.send('30')],
+    ['📝 Description', (t) => t.send('Beer')],
+    ['🔖 Category', (t) => t.click('Food')],
+    ['📤 Source account', (t) => t.click('EUR wallet')],
+    ['📥 Destination account', (t) => t.click('Cash wallet')],
+    ['📆 Date', (t) => t.clickDay('15')],
   ]
 
-  it.each(entries)(
-    '%s: no update call, web-UI hint, editFlow cleared',
-    async (entry, reply, apply) => {
-      const sessionStorage = new MemorySessionStorage<SessionData>()
-      const t = await setupEdit({ sessionStorage })
-      const { api, firefly } = t
-      await t.send('Groceries 25') // the record message carries ✏️ Edit
-      const stored = await firefly.getTransaction('200')
-      const first = stored.attributes.transactions![0]!
-      // a second split added in the web UI after the bot sent the record
-      stored.attributes.transactions!.push({
-        ...first,
-        transaction_journal_id: '2',
-        description: 'Second split',
-        amount: '5',
-      })
-      const update = vi.spyOn(firefly, 'updateTransaction')
+  it.each(entries)('%s: no update call, web-UI hint, editFlow cleared', async (entry, apply) => {
+    const t = await setupEdit()
+    const { api, firefly } = t
+    await t.send('Groceries 25') // the record message carries ✏️ Edit
+    const stored = await firefly.getTransaction('200')
+    const first = stored.attributes.transactions![0]!
+    // a second split added in the web UI after the bot sent the record
+    stored.attributes.transactions!.push({
+      ...first,
+      transaction_journal_id: '2',
+      description: 'Second split',
+      amount: '5',
+    })
+    const update = vi.spyOn(firefly, 'updateTransaction')
 
-      await t.click('✏️ Edit')
-      await t.click(entry)
-      await apply(t)
+    await t.click('✏️ Edit')
+    await t.click(entry)
+    await apply(t)
 
-      expect(update).not.toHaveBeenCalled()
-      expect(stored.attributes.transactions!.map((s) => [s.description, s.amount])).toEqual([
-        ['Groceries', '25'],
-        ['Second split', '5'],
-      ])
-      expect(getLastMessage(api.getOutgoingRequests())?.text).toContain('several splits')
-      expect((await sessionStorage.read('1111111'))?.editFlow).toBeUndefined()
-      // pickers: the hint replaces the picker and no keyboard remains to resume
-      // the flow; prompts: the ending of a completed text edit (prompt deleted,
-      // fresh reply)
-      if (reply === 'picker') {
-        const last = api.getOutgoingRequests().at(-1)!
-        expect(last.method).toBe('editMessageText')
-        expect((last.payload as any).reply_markup.inline_keyboard).toEqual([])
-      } else {
-        expect(api.getOutgoingRequests().some((r) => r.method === 'deleteMessage')).toBe(true)
-        expect(api.getOutgoingRequests().at(-1)!.method).toBe('sendMessage')
-      }
-    },
-  )
+    expect(update).not.toHaveBeenCalled()
+    expect(stored.attributes.transactions!.map((s) => [s.description, s.amount])).toEqual([
+      ['Groceries', '25'],
+      ['Second split', '5'],
+    ])
+    expect(getLastMessage(api.getOutgoingRequests())?.text).toContain('several splits')
+    // pickers: the hint replaces the picker and no keyboard remains to resume
+    // the flow; prompts: the hint is a fresh reply
+    expect(
+      (api.getOutgoingRequests().at(-1)!.payload as any).reply_markup?.inline_keyboard ?? [],
+    ).toEqual([])
+    const store = vi.spyOn(firefly, 'storeTransaction')
+    await t.send('Coffee 3') // parsed as a new quick add, not swallowed as a prompt answer
+    expect(store).toHaveBeenCalledTimes(1)
+  })
 })

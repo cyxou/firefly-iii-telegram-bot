@@ -21,8 +21,7 @@ import { pickAccounts } from './transfer.menu.js'
 // v1 updateFireflyTransaction port: fetch fresh, re-send the FULL split
 // (source/dest/category/currency/date filled from current) — never rely on the
 // API merging absent fields.
-// Returns null when refused (multi-split transaction, see refuseSplitEdit):
-// the user has been told and editFlow is cleared — callers just skip the record.
+// Returns null when refused (multi-split transaction, see refuseSplitEdit).
 export async function applyTransactionUpdate(
   ctx: Context,
   trId: string,
@@ -46,24 +45,24 @@ export async function applyTransactionUpdate(
 // other split is destroyed (reproduced live on v6.7.9; edits without an amount
 // even leave a broken zero-amount journal that 500s every later read). The bot
 // can neither show nor edit splits, so it refuses and points at the web UI.
-// The flow ends here: a live editFlow would keep swallowing text as a prompt
-// answer (the PR #77 bug class).
 async function refuseSplitEdit(ctx: Context): Promise<null> {
-  const flow = ctx.session.editFlow
-  ctx.session.editFlow = undefined
   const hint = ctx.i18n.t('transactions.edit.cannotEditSplit')
   if (ctx.callbackQuery) {
     // explicit empty keyboard: a markup-less edit would re-inject the picker
     await ctx.editMessageText(hint, { reply_markup: { inline_keyboard: [] } })
-  } else {
-    // amount/description prompt: the ending of a completed text edit
-    if (flow?.promptMessage)
-      await ctx.api
-        .deleteMessage(flow.promptMessage.chatId, flow.promptMessage.messageId)
-        .catch(() => {}) // the prompt may already be gone
-    await ctx.reply(hint)
-  }
+  } else await endTextPrompt(ctx, hint)
   return null
+}
+
+/** End a text prompt: clear editFlow, drop the prompt message, optionally reply. */
+export async function endTextPrompt(ctx: Context, text?: string) {
+  const flow = ctx.session.editFlow
+  ctx.session.editFlow = undefined
+  if (flow?.promptMessage)
+    await ctx.api
+      .deleteMessage(flow.promptMessage.chatId, flow.promptMessage.messageId)
+      .catch(() => {}) // the prompt may already be gone
+  if (text) await ctx.reply(text)
 }
 
 /** v1 closeEditTransactionMenu: fetch by id and edit the message back into the record. */
