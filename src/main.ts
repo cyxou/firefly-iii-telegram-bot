@@ -4,7 +4,7 @@ import { run } from '@grammyjs/runner'
 import { createBot } from '#root/bot/index.js'
 import { config } from '#root/config.js'
 import { createFireflyService } from '#root/lib/firefly/service.js'
-import { REDIS_URL, redis } from '#root/lib/redis.js'
+import { REDIS_URL, redis, redisTarget } from '#root/lib/redis.js'
 import { createSessionStorage } from '#root/lib/session.js'
 import { createFileSettingsStore } from '#root/lib/settings-store.js'
 import { logger } from '#root/logger.js'
@@ -28,9 +28,12 @@ async function main() {
     // The ping rejects with an opaque MaxRetriesPerRequestError; the cause
     // above is what an operator actually needs to see.
     const cause = lastConnectionError?.message ?? (error as Error).message
-    throw new Error(`Redis is unreachable at ${REDIS_URL} — ${cause}. Is Redis running?`, {
-      cause: error,
-    })
+    throw new Error(
+      `Redis is unreachable at ${redisTarget(REDIS_URL)} — ${cause}. Is Redis running?`,
+      {
+        cause: error,
+      },
+    )
   }
 
   const bot = createBot(config.botToken, {
