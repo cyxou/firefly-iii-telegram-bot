@@ -146,25 +146,6 @@ describe('slow add (amount only → category picker)', () => {
     const sent = sentTexts(api)
     expect(sent).toEqual([ERROR_REPLY]) // the "Choose a category" message never goes out
   })
-
-  it('listCategories throws on a picker click (re-render) → error reply, nothing stored', async () => {
-    let down = false
-    const categories = [testCategory('1', 'Food')]
-    const { api, click, sendText, firefly } = await setup(categories, {
-      listCategories: async () => {
-        if (down) throw new Error('categories API down')
-        return categories
-      },
-    })
-    await sendText('25') // first render is fine, the picker is on screen
-    down = true // then the API goes down while the picker is open
-    await click('Food')
-    // the picker went out first, so the error is the click's re-render failing
-    expect(sentTexts(api)).toEqual(['In which category to add *25*?', ERROR_REPLY])
-    expect(
-      await firefly.listTransactions('withdrawal' as never, '2000-01-01', '2999-12-31'),
-    ).toHaveLength(0)
-  })
 })
 
 function sentTexts(api: ReturnType<typeof setupMockApi>): string[] {

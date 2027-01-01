@@ -52,7 +52,6 @@ export async function appendCategoryPicker(
   if (categories.length === 0 && onSkip) {
     // non-empty payload by design: an empty one is the "stale keyboard" signal
     range.text({ text: (c) => c.i18n.t('labels.SKIP_CATEGORY'), payload: 'skip' }, onSkip)
-    range.row()
   }
   if (current > 1) {
     range.text('<<', async (c) => {
@@ -117,24 +116,19 @@ export const addTransactionMenu = new Menu<Context>('add-transaction')
   .text('🔙', (ctx) => ctx.deleteMessage())
 
 async function onCategorySelected(ctx: Context) {
-  const flow = ctx.session.txnFlow
   const categoryId = String(ctx.match ?? '')
   // stale keyboard after the flow ended (finished elsewhere, or 24h TTL)
-  if (!flow || !categoryId) return staleFlowExit(ctx)
-  flow.draft.categoryId = categoryId
-  const tr = await ctx.firefly.storeTransaction(
-    buildSplit(flow.draft, TransactionTypeProperty.Withdrawal),
-  )
-  ctx.session.txnFlow = undefined
-  return showRecord(ctx, tr, true)
+  if (!categoryId) return staleFlowExit(ctx)
+  return storeWithdrawal(ctx, categoryId)
 }
 
-// Skip (no category), issue #59. Own handler, never routed through onPick:
-// that one reads an empty payload as a stale keyboard.
-async function onCategorySkipped(ctx: Context) {
+// Skip (no category), issue #59 — '' on the wire, like the quick flow
+const onCategorySkipped = (ctx: Context) => storeWithdrawal(ctx, null)
+
+async function storeWithdrawal(ctx: Context, categoryId: string | null) {
   const flow = ctx.session.txnFlow
   if (!flow) return staleFlowExit(ctx)
-  flow.draft.categoryId = null // '' on the wire, like the quick flow — Firefly treats it as absent
+  flow.draft.categoryId = categoryId
   const tr = await ctx.firefly.storeTransaction(
     buildSplit(flow.draft, TransactionTypeProperty.Withdrawal),
   )
