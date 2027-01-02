@@ -20,6 +20,7 @@ const CONFIGURED = defaultSettings({
   fireflyAccessToken: 'x'.repeat(500),
 })
 
+const ERROR_REPLY = 'An error occurred!' // common.errorOccurred (staleFlowExit / error boundary)
 const ADD_SPLIT = '➕ Add split'
 const CREATE = '✅ Create'
 const CANCEL = '✖ Cancel'
@@ -188,6 +189,45 @@ describe('multi-split creation (issue #56)', () => {
     await sendText('Beer 5')
     expect(stores).toHaveLength(1)
     expect(Array.isArray(stores[0])).toBe(false)
+  })
+
+  // review round 2: a split parks at most once. Two typed splits without a
+  // category pick leave two picker messages; each used to park the SAME draft
+  // (by reference) → two identical splits, doubled amount.
+  it('two pickers for one draft: a pick on each parks ONE split, the second pick is stale', async () => {
+    const { bot, api, click, sendText, stores } = await setup()
+    await sendText('25')
+    await click(ADD_SPLIT)
+    await sendText('Beer 5')
+    const pickerA = findButton(api.getOutgoingRequests(), 'Food')! // message A (means Beer)
+    const pickerAMessageId = pickerA.messageId
+    await sendText('Chips 3') // draft replaced before picking
+    expect(text(last(api, 'sendMessage'))).toContain('(split 1)') // still split 1: nothing parked yet
+
+    await click('Food') // the LATEST keyboard = picker B: parks Chips
+    expect(stores).toHaveLength(0)
+    expect(text(last(api, 'sendMessage'))).toContain('Chips') // summary shows the parked split
+    const summaryId = last(api, 'sendMessage').resultMessageId
+
+    // picker A is still in the chat; its button would re-park the same object
+    await bot.handleUpdate(
+      generateCallbackQueryUpdate(pickerA.data, { messageId: pickerAMessageId }),
+    )
+    const stale = last(api, 'editMessageText')
+    expect(messageId(stale)).toBe(pickerAMessageId)
+    expect(text(stale)).toBe(ERROR_REPLY) // staleFlowExit, nothing parked
+    expect(text(last(api, 'editMessageText'))).not.toContain('Beer')
+
+    await click(CREATE)
+    expect(stores).toHaveLength(1)
+    const splits = stores[0] as TransactionSplitStore[]
+    expect(splits).toHaveLength(1)
+    expect([splits[0]!.description, splits[0]!.amount, splits[0]!.category_id]).toEqual([
+      'Chips',
+      '3',
+      '1',
+    ]) // the second click did not touch the parked split
+    expect(messageId(last(api, 'editMessageText'))).toBe(summaryId) // summary → record
   })
 
   it('✖ Cancel from the summary with a finished split: nothing stored', async () => {

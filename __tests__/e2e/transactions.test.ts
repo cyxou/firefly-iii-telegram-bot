@@ -135,6 +135,28 @@ describe.skipIf(!available)('transactions (e2e, real redis)', () => {
     expect((reply.payload as any).text).toContain('Beer')
   })
 
+  it('two pickers for one split park it once (no duplicated split)', async () => {
+    const { api, bot, click, send } = await makeBot()
+    await send('12')
+    await click('➕ Add split')
+    await send('Beer 5')
+    const pickerA = findButton(api.getOutgoingRequests(), 'Food')!
+    await send('Chips 3') // second picker; the first one is still in the chat
+    await click('Food')
+    await bot.handleUpdate(
+      generateCallbackQueryUpdate(pickerA.data, { messageId: pickerA.messageId }),
+    )
+    await click('✅ Create')
+    const record = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    const text = (record.payload as any).text as string
+    expect(text.match(/Chips/g)).toHaveLength(1)
+    expect(text).not.toContain('Beer')
+    expect(text).toContain('3.00') // not 6.00
+  })
+
   it('transfer with foreign amount: full submenu walk + typed amount + prompt deletion', async () => {
     const { api, bot, click, send } = await makeBot()
     await send('100')

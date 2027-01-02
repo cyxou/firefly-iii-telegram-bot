@@ -136,13 +136,19 @@ export const onCategorySkipped = (ctx: Context) => storeWithdrawal(ctx, null)
 async function storeWithdrawal(ctx: Context, categoryId: string | null) {
   const flow = ctx.session.txnFlow
   if (!flow) return staleFlowExit(ctx)
-  flow.draft.categoryId = categoryId
-  // split mode (issue #56): park the split, nothing is stored until Create
+  // split mode (issue #56): park the split, nothing is stored until Create.
+  // A split parks at most once: a second still-visible picker for the same
+  // draft (the user typed another split before picking) is stale — checked
+  // BEFORE touching draft, which may already be parked by reference.
   if (flow.splitGroup) {
-    flow.splitGroup.splits.push(flow.draft)
+    if (!flow.splitGroup.awaitingCategory) return staleFlowExit(ctx)
+    flow.splitGroup.awaitingCategory = false
+    flow.draft.categoryId = categoryId
+    flow.splitGroup.splits.push({ ...flow.draft }) // a copy: later steps never mutate a parked split
     await ctx.deleteMessage() // the picker; the summary message is the anchor
     return showSplitSummary(ctx)
   }
+  flow.draft.categoryId = categoryId
   const tr = await ctx.firefly.storeTransaction(
     buildSplit(flow.draft, TransactionTypeProperty.Withdrawal),
   )

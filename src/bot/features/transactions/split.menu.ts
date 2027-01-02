@@ -110,6 +110,7 @@ export async function handleSplitAmount(ctx: Context) {
     destAccount: null, // slow-mode parity: Firefly infers the destination
     categoryId: null,
   }
+  flow.splitGroup!.awaitingCategory = true // this picker may park the split; older ones are stale
   return ctx.reply(
     ctx.i18n.t('transactions.add.splitPickCategory', {
       amount: String(amount),

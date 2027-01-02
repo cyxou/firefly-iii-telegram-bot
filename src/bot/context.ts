@@ -31,6 +31,13 @@ export interface SplitGroup {
   splits: TxnDraft[]
   /** the summary message, edited in place (plain ids, never a closure) */
   summaryMessage?: { chatId: number; messageId: number }
+  /**
+   * A category picker for `draft` is outstanding. Set when the picker goes
+   * out, cleared when the split is parked: a split can be parked at most once.
+   * Every still-visible older picker message would otherwise park the same
+   * draft again (by reference) and double the amount.
+   */
+  awaitingCategory?: boolean
 }
 export interface TxnFlowState {
   step?: 'foreign_amount'
