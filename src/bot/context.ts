@@ -59,6 +59,8 @@ interface ExtendedContextFlavor {
   config: Config
   logger: Logger
   settings: UserSettings | undefined
+  /** the env seed (ENV_SETTINGS); the base for a save when settings is undefined */
+  envSettings: UserSettings
   firefly: FireflyService
   saveSettings: (settings: UserSettings) => Promise<void>
 }

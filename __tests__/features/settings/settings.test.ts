@@ -313,7 +313,7 @@ describe('settings feature', () => {
     })
 
     it('picking another language persists it and survives a restart', async () => {
-      const { api, send, click, settingsStore } = await setup({ config: ruConfig })
+      const { send, click, settingsStore } = await setup({ config: ruConfig })
       await send('/settings')
       await click('🌐Язык')
       await click('🇪🇸 Испанский')
@@ -347,6 +347,58 @@ describe('settings feature', () => {
       await initializeBot(rotated.bot)
       await rotated.bot.handleUpdate(generateMessageUpdate('/start', { isCommand: true }))
       expect(lastText(api2)).toContain(i18n.t('it', 'welcome'))
+    })
+
+    // no env Firefly credentials: users configure in chat. The seed must still
+    // be the layer under their saves — the credential gate only decides whether
+    // ctx.settings exists.
+    describe('without env credentials', () => {
+      const restart = async (
+        settingsStore: ReturnType<typeof createTestBot>['settingsStore'],
+        config = ruConfig,
+      ) => {
+        const restarted = createTestBot({ config, settingsStore })
+        const api = setupMockApi(restarted.bot)
+        await initializeBot(restarted.bot)
+        return { ...restarted, api }
+      }
+
+      it('saving credentials in chat keeps the env language and stores no language', async () => {
+        const { api, send, click, settingsStore } = await setup({ config: ruConfig })
+        await send('/settings')
+        await click(URL_BUTTON)
+        await send('https://ff.example.com')
+        await click(TOKEN_BUTTON)
+        await send('t'.repeat(500))
+        const saved = await settingsStore.get(1111111)
+        expect(saved?.fireflyUrl).toBe('https://ff.example.com')
+        expect(saved?.language).toBeUndefined() // env-seeded, not baked in
+        expect(lastText(api)).toContain(i18n.t('ru', 'settings.notSpecified'))
+        expect(dayjs.locale()).toBe('ru')
+      })
+
+      it('a stored user who never chose a language follows a later rotation', async () => {
+        const { send, click, settingsStore } = await setup({ config: ruConfig })
+        await send('/settings')
+        await click(URL_BUTTON)
+        await send('https://ff.example.com')
+
+        const rotated = await restart(settingsStore, { defaultLanguage: 'it' })
+        await rotated.bot.handleUpdate(generateMessageUpdate('/start', { isCommand: true }))
+        expect(lastText(rotated.api)).toContain(i18n.t('it', 'welcome'))
+      })
+
+      it('a user who picks another language keeps it across restarts', async () => {
+        const { send, click, settingsStore } = await setup({ config: ruConfig })
+        await send('/settings')
+        await click('🌐Язык')
+        await click('🇪🇸 Испанский')
+        expect((await settingsStore.get(1111111))?.language).toBe('es')
+
+        const restarted = await restart(settingsStore)
+        await restarted.bot.handleUpdate(generateMessageUpdate('/start', { isCommand: true }))
+        expect(lastText(restarted.api)).toContain(i18n.t('es', 'needToSet'))
+      })
     })
 
     it('an invalid DEFAULT_LANGUAGE starts the bot in English', async () => {

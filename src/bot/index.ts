@@ -33,11 +33,11 @@ function getSessionKey(ctx: Omit<Context, 'session'>) {
   return ctx.chat?.id.toString()
 }
 
-// Settings a user gets before they've saved any of their own: the env seed
-// built from ENV_SETTINGS, or undefined when env carries no Firefly
-// credentials (unconfigured users keep hitting the /settings gate).
-function envDefaults(config: Config): UserSettings | undefined {
-  if (!config.fireflyUrl && !config.fireflyAccessToken) return undefined
+// The env seed: every ENV_SETTINGS row, always — credentials are '' when the
+// deployment set none. It is the layer under whatever the user stored and the
+// reference for the drop-on-save rule; whether ctx.settings exists at all is a
+// separate question (the credential gate in createBot).
+function envDefaults(config: Config): UserSettings {
   const seeded = defaultSettings()
   for (const [field, row] of ENV_SETTING_ENTRIES) {
     const value = config[(row.configKey ?? field) as keyof EnvConfig]
@@ -51,14 +51,14 @@ function envDefaults(config: Config): UserSettings | undefined {
 // switch must not bake env secrets into settings.json, and rotating an env
 // var must keep reaching users who never chose their own.
 function toStored(
-  env: UserSettings | undefined,
+  env: UserSettings,
   stored: Partial<UserSettings> | undefined,
   incoming: UserSettings,
 ): Partial<UserSettings> {
   const out: Partial<UserSettings> = { ...incoming }
   for (const [field, row] of ENV_SETTING_ENTRIES) {
     const equals: (a: unknown, b: unknown) => boolean = row.equals ?? Object.is
-    if (stored?.[field] === undefined && equals(incoming[field], env?.[field])) delete out[field]
+    if (stored?.[field] === undefined && equals(incoming[field], env[field])) delete out[field]
   }
   return out
 }
@@ -71,18 +71,16 @@ export function createBot(token: string, deps: Dependencies, botConfig?: BotConf
     ctx.config = deps.config
     ctx.logger = deps.logger.child({ update_id: ctx.update.update_id })
     const stored = ctx.from ? await deps.settingsStore.get(ctx.from.id) : undefined
-    // Stored settings (what the user set themselves) override env credentials
+    // Stored settings (what the user set themselves) override the env seed
     // field by field; env backfills the rest and rotates freely underneath.
+    // Gate (unchanged): a user with nothing stored and no env credentials has
+    // no ctx.settings, so the /settings gate keeps catching them. The seed
+    // itself is still on ctx so flows that build a save start from it.
     const env = envDefaults(deps.config)
-    ctx.settings =
-      (stored ?? env)
-        ? {
-            ...defaultSettings(),
-            ...env,
-            ...stored,
-          }
-        : undefined
-    ctx.firefly = deps.firefly(ctx.settings ?? defaultSettings())
+    const configured = env.fireflyUrl !== '' || env.fireflyAccessToken !== ''
+    ctx.envSettings = env
+    ctx.settings = stored || configured ? { ...defaultSettings(), ...env, ...stored } : undefined
+    ctx.firefly = deps.firefly(ctx.settings ?? env)
     ctx.saveSettings = async (settings) => {
       await deps.settingsStore.save(ctx.from!.id, toStored(env, stored, settings))
       ctx.settings = settings
