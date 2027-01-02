@@ -42,11 +42,12 @@ export interface OutgoingRequest {
   resultMessageId?: number
 }
 
-// Telegram-shaped error thrown by the mock API for calls the real API would reject
+// Telegram-shaped error thrown by the mock API for calls the real API would
+// reject — same `error_code` / `description` fields as grammY's GrammyError
 export class MockApiError extends Error {
   constructor(
     readonly error_code: number,
-    description: string,
+    readonly description: string,
   ) {
     super(description)
     this.name = 'MockApiError'
@@ -137,6 +138,10 @@ export function setupMockApi(bot: TelegramBot<Context>) {
         sentMessages.has(`${p.chat_id}:${p.message_id}`)
       if (!known) throw new MockApiError(400, 'Bad Request: message to edit not found')
     }
+
+    // a deleted bot-sent message can no longer be edited (the real API's rule)
+    if (method === 'deleteMessage' && p.chat_id !== undefined && p.message_id !== undefined)
+      sentMessages.delete(`${p.chat_id}:${p.message_id}`)
 
     return { ok: true, result: true as ResultType }
   })
@@ -491,15 +496,14 @@ export function createTestFireflyService(
         id: String(nextTransactionId++),
         type: 'transaction',
         attributes: {
-          transactions: [
-            {
-              ...split,
-              source_name: nameOf(split.source_id),
-              destination_name: nameOf(split.destination_id),
-              category_name: categoryName(split.category_id),
-              currency_symbol: '$',
-            },
-          ],
+          // a split group comes in as an array (issue #56) — one group, N journals
+          transactions: (Array.isArray(split) ? split : [split]).map((s) => ({
+            ...s,
+            source_name: nameOf(s.source_id),
+            destination_name: nameOf(s.destination_id),
+            category_name: categoryName(s.category_id),
+            currency_symbol: '$',
+          })),
         },
       } as unknown as TransactionRead
       transactions.push(read)

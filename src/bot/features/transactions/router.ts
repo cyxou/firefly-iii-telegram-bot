@@ -6,9 +6,15 @@ import { ResourceNotFoundError } from '#root/lib/errors.js'
 import { buildSplit } from './create.js'
 import { applyTransactionUpdate, endTextPrompt } from './edit.menu.js'
 import { showRecord } from './record.js'
+import { handleSplitAmount } from './split.menu.js'
 
 // Keyed on this flow's OWN session field — flows cannot re-point each other.
-export const transactionsRouter = new Router<Context>((ctx) => ctx.session.txnFlow?.step)
+// A group under construction claims ALL text (issue #56): typed text is a split,
+// never a new transaction that would silently discard the group. Text only: a
+// sticker or photo is not "a bad amount" and falls through like in any other flow.
+export const transactionsRouter = new Router<Context>((ctx) =>
+  ctx.has(':text') && ctx.session.txnFlow?.splitGroup ? 'split_amount' : ctx.session.txnFlow?.step,
+)
 
 transactionsRouter.route('foreign_amount', async (ctx) => {
   const flow = ctx.session.txnFlow!
@@ -21,6 +27,9 @@ transactionsRouter.route('foreign_amount', async (ctx) => {
   ctx.session.txnFlow = undefined
   return showRecord(ctx, tr, false)
 })
+
+// next split of a group (issue #56): any text typed while the group is open
+transactionsRouter.route('split_amount', handleSplitAmount)
 
 transactionsRouter.otherwise((_ctx, next) => next())
 

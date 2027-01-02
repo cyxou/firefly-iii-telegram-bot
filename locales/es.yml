@@ -23,6 +23,8 @@ labels:
   OPEN_ASSET_ACCOUNTS_IN_BROWSER: 🔗 Ver cuentas de Activos
   DONE: ✅ OK
   EDIT_TRANSACTION: ✏️ Editar
+  ADD_SPLIT: ➕ Añadir división
+  CREATE_TRANSACTION: ✅ Crear
   FIREFLY_ACCESS_TOKEN_BUTTON: 🔑 Token de Acceso
   FIREFLY_URL_BUTTON: 🔗 URL de Firefly
   FIREFLY_API_URL_BUTTON: 🔗 URL de la API Firefly
@@ -246,6 +248,24 @@ transactions:
 
       ↔️ Transferencia *${amount}* *${currency}* desde la cuenta *${source}* a la cuenta *${destination}*${foreignAmount ? " (" + foreignAmount + " " + foreignCurrencySymbol + ")" : ''}${category ? ' a la categoría *' + category + '*' : ''}
     selectCategory: ¿A cuál Categoría añadir *${amount}*?
+    splitPrompt: 'Escribe el importe y una descripción opcional para la división ${n}, p. ej. `Cerveza 5`:'
+    splitNoneYet: Añade al menos una división primero.
+    splitCancelled: ✖ Transacción dividida cancelada, no se guardó nada.
+    splitPickCategory: '¿En qué categoría añadir *${amount}* (división ${n})?'
+    splitSummary: >
+      🧾 Transacción dividida — *${sum}* de los *${total}* que escribiste (${count} división(es)):
+
+      ${splits}
+
+      ➕ añade otra división o ✅ créala ahora.
+    splitGroupMessage: >
+      📆 ${date}
+
+      📤 Transacción añadida con ${count} divisiones (*${total}*):
+
+      ${splits}
+
+      ${source} → ${destination}
     noCategoriesYet: |
       🤷 Aún no has creado ninguna Categoría.
       La transacción será creada sin Categoría. ¿Continuar?

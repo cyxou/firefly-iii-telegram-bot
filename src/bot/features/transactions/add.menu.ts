@@ -4,6 +4,7 @@ import { twoColumnRange } from '#root/bot/helpers/menu.js'
 import { TransactionTypeProperty } from '#root/lib/firefly/service.js'
 import { buildSplit } from './create.js'
 import { showRecord, staleFlowExit } from './record.js'
+import { showSplitSummary, startSplitGroup, txnSplitsMenu } from './split.menu.js'
 import {
   newDepositMenu,
   newDepositTargetMenu,
@@ -113,9 +114,16 @@ export const addTransactionMenu = new Menu<Context>('add-transaction')
     },
   )
   .row()
+  // issue #56: opt-in to a split group; single-split adds stay one click shorter.
+  // A submenu (not a plain button): a Menu in reply_markup is rendered only by
+  // a menu tree UPSTREAM of the running handler, so the nav injection is the way
+  // txn-splits reaches this message (registered below, markup-less edit inside).
+  .submenu((c) => c.i18n.t('labels.ADD_SPLIT'), 'txn-splits', startSplitGroup)
+  .row()
   .text('🔙', (ctx) => ctx.deleteMessage())
 
-async function onCategorySelected(ctx: Context) {
+// Shared with the split-group picker (split.menu.ts)
+export async function onCategorySelected(ctx: Context) {
   const categoryId = String(ctx.match ?? '')
   // stale keyboard after the flow ended (finished elsewhere, or 24h TTL)
   if (!categoryId) return staleFlowExit(ctx)
@@ -123,11 +131,24 @@ async function onCategorySelected(ctx: Context) {
 }
 
 // Skip (no category), issue #59 — '' on the wire, like the quick flow
-const onCategorySkipped = (ctx: Context) => storeWithdrawal(ctx, null)
+export const onCategorySkipped = (ctx: Context) => storeWithdrawal(ctx, null)
 
 async function storeWithdrawal(ctx: Context, categoryId: string | null) {
   const flow = ctx.session.txnFlow
   if (!flow) return staleFlowExit(ctx)
+  // split mode (issue #56): park the split, nothing is stored until Create.
+  // Only the picker sent for the current draft may park it (split.menu.ts
+  // handleSplitAmount) — checked BEFORE touching draft, which may already be
+  // parked: a second click on a consumed picker, or one left over from an
+  // earlier typed split, is stale.
+  if (flow.splitGroup) {
+    if (ctx.msg?.message_id !== flow.splitGroup.pickerMessageId) return staleFlowExit(ctx)
+    flow.splitGroup.pickerMessageId = undefined
+    flow.draft.categoryId = categoryId
+    flow.splitGroup.splits.push({ ...flow.draft }) // a copy: later steps never mutate a parked split
+    await ctx.deleteMessage() // the picker; the summary message is the anchor
+    return showSplitSummary(ctx)
+  }
   flow.draft.categoryId = categoryId
   const tr = await ctx.firefly.storeTransaction(
     buildSplit(flow.draft, TransactionTypeProperty.Withdrawal),
@@ -136,7 +157,7 @@ async function storeWithdrawal(ctx: Context, categoryId: string | null) {
   return showRecord(ctx, tr, true)
 }
 
-addTransactionMenu.register([newDepositMenu, newTransferMenu])
+addTransactionMenu.register([newDepositMenu, newTransferMenu, txnSplitsMenu]) // txn-splits: its Add-split submenu (issue #56)
 newDepositMenu.register(newDepositTargetMenu)
 newTransferMenu.register(newTransferTargetMenu)
 newTransferTargetMenu.register(txnForeignMenu)

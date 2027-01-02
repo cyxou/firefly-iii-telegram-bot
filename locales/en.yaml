@@ -23,6 +23,8 @@ labels:
   OPEN_ASSET_ACCOUNTS_IN_BROWSER: 🔗 Navigate to Asset accounts
   DONE: ✅ OK
   EDIT_TRANSACTION: ✏️ Edit
+  ADD_SPLIT: ➕ Add split
+  CREATE_TRANSACTION: ✅ Create
   FIREFLY_ACCESS_TOKEN_BUTTON: 🔑 Access Token
   FIREFLY_URL_BUTTON: 🔗 Firefly URL
   FIREFLY_API_URL_BUTTON: 🔗 Firefly API URL
@@ -246,6 +248,25 @@ transactions:
 
       ↔️ Transfer *${amount}* *${currency}* from account *${source}* to account *${destination}*${foreignAmount ? " (" + foreignAmount + " " + foreignCurrencySymbol + ")" : ''}${category ? ' to category *' + category + '*' : ''}
     selectCategory: In which category to add *${amount}*?
+    splitPrompt: 'Type in the amount and an optional description for split ${n}, e.g. `Beer 5`:'
+    splitNoneYet: Add at least one split first.
+    splitCancelled: ✖ Split transaction cancelled, nothing was stored.
+    splitOver: This split transaction is already finished or expired.
+    splitPickCategory: 'In which category to add *${amount}* (split ${n})?'
+    splitSummary: >
+      🧾 Split transaction — *${sum}* of the *${total}* you typed (${count} split(s)):
+
+      ${splits}
+
+      ➕ add another split or ✅ create it now.
+    splitGroupMessage: >
+      📆 ${date}
+
+      📤 Added a transaction with ${count} splits (*${total}*):
+
+      ${splits}
+
+      ${source} → ${destination}
     noCategoriesYet: |
       🤷 You haven't created any categories yet.
       The transaction will be created without a category. Continue?

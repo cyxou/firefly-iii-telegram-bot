@@ -24,12 +24,34 @@ export interface TxnDraft {
   categoryId?: string | null
   foreignAmount?: string
 }
+/** A split group being built (issue #56): `draft` is the split in progress, these are the finished ones. */
+export interface SplitGroup {
+  /** the amount that opened the flow — display hint only, never enforced */
+  total: string
+  splits: TxnDraft[]
+  /** the summary message, edited in place (plain ids, never a closure) */
+  summaryMessage?: { chatId: number; messageId: number }
+  /**
+   * Message id of the category picker for `draft`. Set when the picker goes
+   * out, cleared when the split is parked. Only that message may park the
+   * draft: an older picker would park the same split again (by reference,
+   * doubling the amount) or — once another text replaced `draft` — park a
+   * split under an amount its caption never showed.
+   */
+  pickerMessageId?: number
+}
 export interface TxnFlowState {
   step?: 'foreign_amount'
   draft: TxnDraft
   categoryPage?: number
   /** foreign-amount prompt to delete once the text lands (plain ids, never a closure) */
   promptMessage?: { chatId: number; messageId: number }
+  /**
+   * Defined = a split group is under construction. Every text message is then a
+   * split (router keys on this, not on a step), so no typed text can become a
+   * separate transaction or discard the group; ✖ Cancel is the way out.
+   */
+  splitGroup?: SplitGroup
 }
 
 export interface EditFlowState {

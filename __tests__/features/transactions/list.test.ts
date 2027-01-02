@@ -82,6 +82,30 @@ describe('transactions list', () => {
     expect(markdown).toContain(`|  | SUM | 10.00 €, 4.50 $ |`)
   })
 
+  // epic ewm piece 2: a split group is one row with the group total, not its first split
+  it('split group → one row with the group total and every description; the SUM counts it once', async () => {
+    const date = `${TODAY}T08:30:00+00:00`
+    const first = testTransaction('Groceries', { amount: '10', date })
+    const group = {
+      ...first,
+      attributes: {
+        transactions: [
+          { ...first.attributes.transactions![0]!, amount: '10', description: 'Groceries' },
+          { description: 'Beer', type: 'withdrawal', amount: '5', currency_symbol: '$', date },
+          { description: 'N/A', type: 'withdrawal', amount: '2.5', currency_symbol: '$', date },
+        ],
+      },
+    } as unknown as typeof first
+    const { bot, api } = await setup([group])
+    await sendTransactionsLabel(bot)
+    const markdown = getLastRichMarkdown(api.getOutgoingRequests())!
+    expect(markdown.match(/Groceries/g)).toHaveLength(1) // one row
+    expect(markdown).toContain('Groceries, Beer')
+    expect(markdown).not.toContain('N/A')
+    expect(markdown).toContain('| 17.50 $ |')
+    expect(markdown).toContain('|  | SUM | 17.50 $ |')
+  })
+
   it('three type tabs, active disabled — the SHOW_TRANSFERS bug is fixed by construction', async () => {
     const { bot, api, click } = await setup()
     await sendTransactionsLabel(bot)

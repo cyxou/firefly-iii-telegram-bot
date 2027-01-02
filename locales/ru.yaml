@@ -23,6 +23,8 @@ labels:
   OPEN_ASSET_ACCOUNTS_IN_BROWSER: 🔗 Перейти в Основные счета
   DONE: ✅ OK
   EDIT_TRANSACTION: ✏️ Изменить
+  ADD_SPLIT: ➕ Добавить часть
+  CREATE_TRANSACTION: ✅ Создать
   FIREFLY_ACCESS_TOKEN_BUTTON: 🔑 Access Token
   FIREFLY_URL_BUTTON: 🔗 Firefly URL
   FIREFLY_API_URL_BUTTON: 🔗 Firefly API URL
@@ -246,6 +248,25 @@ transactions:
 
       ↔️ Перевод *${amount}* *${currency}* со счета *${source}* на счет *${destination}*${foreignAmount ? " (" + foreignAmount + " " + foreignCurrencySymbol +  ")" : ''}${category ? ' в категорию *' + category + '*' : ''}
     selectCategory: В какую категорию добавить *${amount}*?
+    splitPrompt: 'Введите сумму и необязательное описание для части ${n}, например `Пиво 5`:'
+    splitNoneYet: Сначала добавьте хотя бы одну часть.
+    splitCancelled: ✖ Транзакция с частями отменена, ничего не сохранено.
+    splitOver: Эта транзакция с частями уже завершена или срок её действия истёк.
+    splitPickCategory: 'В какую категорию добавить *${amount}* (часть ${n})?'
+    splitSummary: >
+      🧾 Транзакция с частями — *${sum}* из введённых *${total}* (частей: ${count}):
+
+      ${splits}
+
+      ➕ добавьте ещё часть или ✅ создайте транзакцию.
+    splitGroupMessage: >
+      📆 ${date}
+
+      📤 Добавлена транзакция из ${count} частей (*${total}*):
+
+      ${splits}
+
+      ${source} → ${destination}
     noCategoriesYet: |
       🤷 Вы пока не создали ни одну категорию расходов.
       Транзакция будет создана без категории. Продолжить?

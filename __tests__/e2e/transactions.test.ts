@@ -93,6 +93,70 @@ describe.skipIf(!available)('transactions (e2e, real redis)', () => {
     expect((edit.payload as any).text).toContain('Food')
   })
 
+  // issue #56: the split-group state (splitGroup + split_amount step) lives in
+  // the redis session across text and callback updates
+  it('split group round-trip through redis: two typed splits → one record, no Edit button', async () => {
+    const { api, click, send } = await makeBot()
+    await send('12')
+    await click('➕ Add split')
+    await send('Beer 5')
+    await click('Food')
+    await click('➕ Add split')
+    await send('Snacks 7')
+    await click('Food')
+    await click('✅ Create')
+    const edit = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    expect((edit.payload as any).text).toContain('Beer')
+    expect((edit.payload as any).text).toContain('Snacks')
+    expect((edit.payload as any).text).toContain('12.00')
+    const kb = ((edit.payload as any).reply_markup.inline_keyboard ?? []) as unknown[]
+    expect(kb.flat()).toHaveLength(0) // multi-split record: no Edit button (PR #84 guard)
+  })
+
+  // review fix: split mode always has a way out that stores nothing
+  it('✖ Cancel round-trip through redis: nothing stored, text input freed', async () => {
+    const { api, click, send } = await makeBot()
+    await send('12')
+    await click('➕ Add split')
+    await click('✖ Cancel')
+    const cancelled = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    expect((cancelled.payload as any).text).toContain('nothing was stored')
+    await send('Beer 5') // a fresh quick transaction, not a split
+    const reply = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'sendMessage')
+      .at(-1)!
+    expect((reply.payload as any).text).toContain('Beer')
+  })
+
+  it('two pickers for one split park it once (no duplicated split)', async () => {
+    const { api, bot, click, send } = await makeBot()
+    await send('12')
+    await click('➕ Add split')
+    await send('Beer 5')
+    const pickerA = findButton(api.getOutgoingRequests(), 'Food')!
+    await send('Chips 3') // second picker; the first one is still in the chat
+    await click('Food')
+    await bot.handleUpdate(
+      generateCallbackQueryUpdate(pickerA.data, { messageId: pickerA.messageId }),
+    )
+    await click('✅ Create')
+    const record = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    const text = (record.payload as any).text as string
+    expect(text.match(/Chips/g)).toHaveLength(1)
+    expect(text).not.toContain('Beer')
+    expect(text).toContain('*3*') // one split of 3, not two of 3 (6)
+  })
+
   it('transfer with foreign amount: full submenu walk + typed amount + prompt deletion', async () => {
     const { api, bot, click, send } = await makeBot()
     await send('100')

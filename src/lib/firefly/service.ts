@@ -80,7 +80,10 @@ export interface FireflyService {
     start: string,
     end: string,
   ) => Promise<TransactionRead[]>
-  storeTransaction: (split: TransactionSplitStore) => Promise<TransactionRead>
+  /** one split, or a whole split group stored atomically in one call (issue #56) */
+  storeTransaction: (
+    split: TransactionSplitStore | TransactionSplitStore[],
+  ) => Promise<TransactionRead>
   getTransaction: (id: string) => Promise<TransactionRead>
   updateTransaction: (id: string, split: TransactionSplitUpdate) => Promise<TransactionRead>
   deleteTransaction: (id: string) => Promise<void>
@@ -173,7 +176,7 @@ export function createFireflyService(settings: UserSettings): FireflyService {
     },
     async storeTransaction(split) {
       const res = await clients().Transactions.storeTransaction({
-        transactions: [split],
+        transactions: Array.isArray(split) ? split : [split],
       })
       return res.data.data
     },
