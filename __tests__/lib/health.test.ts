@@ -93,24 +93,29 @@ describe('createFetchFreshness', () => {
       return response
     })
     runner = run(bot)
-    await runner.task()
+    // Captured while the loop is live: stop() clears runner.task(), so reading
+    // it afterwards resolves immediately and waits for nothing.
+    const loop = runner.task()
+    await loop
     expect(freshness.lastFetchAt()).toBeTypeOf('number')
     expect(runner.isRunning()).toBe(false)
   })
 })
 
 describe('health handler', () => {
-  function setup() {
+  function setup(ping?: () => Promise<unknown>) {
     const flags = { running: true, redisOk: true, clock: T0 }
     const freshness = createFetchFreshness(() => flags.clock)
     freshness.seed()
     const handler = createHealthHandler({
       port: 0,
       isRunning: () => flags.running,
-      ping: async () => {
-        if (!flags.redisOk) throw new Error('connection refused')
-        return 'PONG'
-      },
+      ping:
+        ping ??
+        (async () => {
+          if (!flags.redisOk) throw new Error('connection refused')
+          return 'PONG'
+        }),
       freshness,
       staleAfterSec: 90,
       logger: createTestLogger(),
@@ -146,6 +151,26 @@ describe('health handler', () => {
     flags.redisOk = true
     flags.running = false
     expect(await probe(handler, '/readyz')).toEqual({ status: 503, body: 'runner-stopped\n' })
+  })
+
+  it('readyz answers for a stopped runner without waiting on Redis', async () => {
+    const ping = vi.fn(async () => new Promise(() => {}))
+    const { flags, handler } = setup(ping)
+    flags.running = false
+    expect(await probe(handler, '/readyz')).toEqual({ status: 503, body: 'runner-stopped\n' })
+    expect(ping).not.toHaveBeenCalled()
+  })
+
+  it('readyz gives up on a Redis that never answers', async () => {
+    vi.useFakeTimers()
+    try {
+      const { handler } = setup(() => new Promise(() => {}))
+      const pending = probe(handler, '/readyz')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(await pending).toEqual({ status: 503, body: 'redis-unreachable\n' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('answers 404 elsewhere', async () => {
@@ -191,6 +216,14 @@ describe('config: HEALTH_PORT / HEALTH_STALE_FETCH_SEC', () => {
     })
     expect(c.healthPort).toBeUndefined()
     expect(c.healthStaleFetchSec).toBe(90)
+
+    const blank = createConfig({
+      BOT_TOKEN: '123456:ABCdef',
+      HEALTH_PORT: '  ',
+      HEALTH_STALE_FETCH_SEC: ' ',
+    })
+    expect(blank.healthPort).toBeUndefined()
+    expect(blank.healthStaleFetchSec).toBe(90)
   })
 
   it('parses both, and rejects a bad port or threshold', () => {

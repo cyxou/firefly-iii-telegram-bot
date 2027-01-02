@@ -31,7 +31,7 @@ const configSchema = v.object({
   // rejected value would put the whole environment into the boot error.
   HEALTH_PORT: v.pipe(
     v.optional(v.string(), ''),
-    v.transform((s) => (s === '' ? undefined : Number(s))),
+    v.transform((s) => (s.trim() === '' ? undefined : Number(s))),
     v.check(
       (n) => n === undefined || (Number.isInteger(n) && n >= 1 && n <= 65535),
       'Invalid HEALTH_PORT',
@@ -39,7 +39,7 @@ const configSchema = v.object({
   ),
   HEALTH_STALE_FETCH_SEC: v.pipe(
     v.optional(v.string(), ''),
-    v.transform((s) => (s === '' ? 90 : Number(s))),
+    v.transform((s) => (s.trim() === '' ? 90 : Number(s))),
     v.check((n) => Number.isInteger(n) && n >= 1, 'Invalid HEALTH_STALE_FETCH_SEC'),
   ),
 })

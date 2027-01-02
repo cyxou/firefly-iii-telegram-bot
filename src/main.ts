@@ -1,4 +1,3 @@
-import type { RunnerHandle } from '@grammyjs/runner'
 import process from 'node:process'
 import { run } from '@grammyjs/runner'
 import { createBot } from '#root/bot/index.js'
@@ -50,11 +49,18 @@ async function main() {
   const freshness = createFetchFreshness()
   bot.api.config.use(freshness.transformer)
 
-  let runner: RunnerHandle | undefined
+  await Promise.all([bot.init(), bot.api.deleteWebhook()])
+  // Seeded so a quiet bot is not "unready" during its first long poll.
+  freshness.seed()
+  const runner = run(bot)
+
+  // Started only once the runner is live: earlier, /healthz would answer 503
+  // through the Telegram round-trips above and a liveness probe could restart
+  // the pod mid-boot.
   const healthServer = config.healthPort
     ? startHealthServer({
         port: config.healthPort,
-        isRunning: () => runner?.isRunning() ?? false,
+        isRunning: () => runner.isRunning(),
         ping: () => redis.ping(),
         freshness,
         staleAfterSec: config.healthStaleFetchSec,
@@ -63,14 +69,9 @@ async function main() {
     : undefined
   onShutdown(async () => {
     logger.info('Shutdown')
-    await runner?.stop()
+    await runner.stop()
     await healthServer?.stop(true)
   })
-
-  await Promise.all([bot.init(), bot.api.deleteWebhook()])
-  // Seeded so a quiet bot is not "unready" during its first long poll.
-  freshness.seed()
-  runner = run(bot)
   logger.info({ msg: 'Bot running', username: bot.botInfo.username, version: BOT_VERSION })
 }
 

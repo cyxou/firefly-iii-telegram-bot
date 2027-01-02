@@ -74,6 +74,10 @@ function reply(status: 200 | 503, body: string) {
 }
 
 // GET /healthz: 200 iff the runner is running — never Telegram reachability.
+// The kubelet's default probe timeout: a slower ping already counts as a
+// failure there, and waiting on the ioredis client would hold the request.
+const PING_TIMEOUT_MS = 1000
+
 // GET /readyz: 200 iff live AND Redis answers AND the last successful getUpdates
 // is fresher than staleAfterSec.
 export function createHealthHandler(deps: HealthServerDeps) {
@@ -84,9 +88,15 @@ export function createHealthHandler(deps: HealthServerDeps) {
       return deps.isRunning() ? reply(200, 'ok') : reply(503, 'runner-stopped')
     }
     if (pathname === '/readyz') {
+      if (!deps.isRunning()) return reply(503, 'runner-stopped')
       let redisOk = false
       try {
-        await deps.ping()
+        await Promise.race([
+          deps.ping(),
+          new Promise<never>((_, reject) =>
+            setTimeout(reject, PING_TIMEOUT_MS, new Error('Redis ping timed out')),
+          ),
+        ])
         redisOk = true
       } catch {
         // reported through the status word

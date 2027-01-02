@@ -139,11 +139,19 @@ Long polls legitimately take ~30s, so keep the threshold generous — a value ne
 the poll timeout makes a quiet bot flap. Bodies are the status word
 (`ok`, `runner-stopped`, `redis-unreachable`, `fetch-stale`). Note that by
 design a Telegram outage only shows up on `/readyz`; it does not restart the pod.
+`/readyz` gives up on Redis after 1s, so keep the probe's `timeoutSeconds` at
+or above that.
 
 ```shell
 curl -i http://<host>:8080/healthz
 curl -i http://<host>:8080/readyz
 ```
+
+The port is not published for you: with Docker, add `-p 8080:8080` to
+`docker run` (or a `ports: ["8080:8080"]` entry for the `bot` service under
+Compose) to reach the endpoints from outside the container. The endpoints have
+no authentication and listen on all interfaces, so don't expose that port
+beyond your probe's network.
 
 ## Access Control & Security
 
