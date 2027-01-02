@@ -125,6 +125,34 @@ If you'll have certificate errors when trying to connect to Firefly III instance
 stop the bot, do `export NODE_TLS_REJECT_UNAUTHORIZED=0` in your shell and start the
 bot.
 
+## Health Endpoints
+
+Set `HEALTH_PORT` to have the bot serve two plain-text endpoints for Kubernetes
+probes (no HTTP server is started while it is unset):
+
+| Endpoint       | `200` when                                                                                                                         | Use              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `GET /healthz` | the update runner is live — never Telegram reachability, so an upstream outage cannot cause a restart loop                         | `livenessProbe`  |
+| `GET /readyz`  | live **and** Redis answers `PING` **and** the last successful `getUpdates` is fresher than `HEALTH_STALE_FETCH_SEC` (default `90`) | `readinessProbe` |
+
+Long polls legitimately take ~30s, so keep the threshold generous — a value near
+the poll timeout makes a quiet bot flap. Bodies are the status word
+(`ok`, `runner-stopped`, `redis-unreachable`, `fetch-stale`). Note that by
+design a Telegram outage only shows up on `/readyz`; it does not restart the pod.
+`/readyz` gives up on Redis after 1s, so keep the probe's `timeoutSeconds` at
+or above that.
+
+```shell
+curl -i http://<host>:8080/healthz
+curl -i http://<host>:8080/readyz
+```
+
+The port is not published for you: with Docker, add `-p 8080:8080` to
+`docker run` (or a `ports: ["8080:8080"]` entry for the `bot` service under
+Compose) to reach the endpoints from outside the container. The endpoints have
+no authentication and listen on all interfaces, so don't expose that port
+beyond your probe's network.
+
 ## Access Control & Security
 
 ### Restricting Access to Specific Users

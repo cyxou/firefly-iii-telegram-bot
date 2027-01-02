@@ -138,6 +138,9 @@ export function setupMockApi(bot: TelegramBot<Context>) {
       if (!known) throw new MockApiError(400, 'Bad Request: message to edit not found')
     }
 
+    // An empty batch: a test driving run(bot) polls in a tight loop until stopped.
+    if (method === 'getUpdates') return { ok: true, result: [] as ResultType }
+
     return { ok: true, result: true as ResultType }
   })
 

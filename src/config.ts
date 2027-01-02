@@ -26,6 +26,22 @@ const configSchema = v.object({
   FIREFLY_API_URL: v.optional(v.string(), ''),
   FIREFLY_ACCESS_TOKEN: v.optional(v.string(), ''),
   DEFAULT_ASSET_ACCOUNT_ID: v.optional(v.string(), ''),
+  // Process config (not user settings): health endpoints, issue #73. Unset
+  // HEALTH_PORT disables the server. An empty value means "unset" for both: a
+  // rejected value would put the whole environment into the boot error.
+  HEALTH_PORT: v.pipe(
+    v.optional(v.string(), ''),
+    v.transform((s) => (s.trim() === '' ? undefined : Number(s))),
+    v.check(
+      (n) => n === undefined || (Number.isInteger(n) && n >= 1 && n <= 65535),
+      'Invalid HEALTH_PORT',
+    ),
+  ),
+  HEALTH_STALE_FETCH_SEC: v.pipe(
+    v.optional(v.string(), ''),
+    v.transform((s) => (s.trim() === '' ? 90 : Number(s))),
+    v.check((n) => Number.isInteger(n) && n >= 1, 'Invalid HEALTH_STALE_FETCH_SEC'),
+  ),
 })
 
 export function createConfig(input: Record<string, string | undefined>) {
@@ -41,6 +57,8 @@ export function createConfig(input: Record<string, string | undefined>) {
     defaultAssetAccountId: p.DEFAULT_ASSET_ACCOUNT_ID,
     fireflyApiUrl:
       p.FIREFLY_API_URL || (p.FIREFLY_URL ? `${p.FIREFLY_URL.replace(/\/+$/, '')}/api` : ''),
+    healthPort: p.HEALTH_PORT,
+    healthStaleFetchSec: p.HEALTH_STALE_FETCH_SEC,
   }
 }
 
