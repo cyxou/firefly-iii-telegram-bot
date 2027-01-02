@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import dayjs from 'dayjs'
 import pkg from '../../../package.json'
 import { i18n } from '#root/bot/i18n.js'
+import { createConfig } from '#root/config.js'
 import { defaultSettings } from '#root/lib/settings-store.js'
 import {
   createTestBot,
@@ -269,6 +271,93 @@ describe('settings feature', () => {
       await click('💳 Default asset account')
       await click('Checking')
       expect((await settingsStore.get(1111111))?.defaultSourceAccount?.name).toBe('Checking')
+    })
+  })
+
+  // issue #88: DEFAULT_LANGUAGE seeds the language with the same live-layer
+  // semantics as the other env settings — added through the table only.
+  describe('env-seeded default language', () => {
+    const ruConfig = { defaultLanguage: 'ru' }
+    const envCreds = {
+      fireflyUrl: 'https://env-firefly.example.com',
+      fireflyApiUrl: 'https://env-firefly.example.com/api',
+      fireflyAccessToken: 'e'.repeat(500),
+    }
+    const lastText = (api: ReturnType<typeof setupMockApi>) =>
+      (
+        api
+          .getOutgoingRequests()
+          .filter((r) => r.method === 'sendMessage')
+          .at(-1)!.payload as any
+      ).text
+
+    it('a user with no saved settings gets every screen in the env language, before configuration', async () => {
+      const { api, send, click } = await setup({ config: ruConfig })
+      await send('/start')
+      expect(lastText(api)).toContain(i18n.t('ru', 'needToSet'))
+      await send('/settings')
+      expect(lastText(api)).toContain(i18n.t('ru', 'settings.notSpecified'))
+      expect(lastText(api)).not.toContain(i18n.t('en', 'settings.notSpecified'))
+      // dayjs follows the same locale as the replies
+      expect(dayjs.locale()).toBe('ru')
+
+      // the language menu marks the env language as active
+      await click('🌐Язык')
+      expect(findButton(api.getOutgoingRequests(), '🇷🇺 Русский ✅')).toBeDefined()
+    })
+
+    it('DEFAULT_LANGUAGE alone must not make an unconfigured user look configured', async () => {
+      const { send, api } = await setup({ config: ruConfig })
+      await send('/accounts')
+      expect(lastText(api)).toContain(i18n.t('ru', 'mdlwr.noFireflyURLFound'))
+    })
+
+    it('picking another language persists it and survives a restart', async () => {
+      const { api, send, click, settingsStore } = await setup({ config: ruConfig })
+      await send('/settings')
+      await click('🌐Язык')
+      await click('🇪🇸 Испанский')
+      expect((await settingsStore.get(1111111))?.language).toBe('es')
+
+      // "restart": a fresh bot over the same store keeps the user's choice
+      const restarted = createTestBot({ config: ruConfig, settingsStore })
+      const api2 = setupMockApi(restarted.bot)
+      await initializeBot(restarted.bot)
+      await restarted.bot.handleUpdate(generateMessageUpdate('/start', { isCommand: true }))
+      expect(lastText(api2)).toContain(i18n.t('es', 'needToSet'))
+    })
+
+    it('picking the env language stores nothing for it; rotating the env reaches the user', async () => {
+      // with env credentials the seed is live, so equal fields are dropped
+      const config = { ...envCreds, defaultLanguage: 'ru' }
+      const { send, click, settingsStore } = await setup({ config })
+      await send('/settings')
+      await click('🌐Язык')
+      await click('🇷🇺 Русский ✅') // the env language, marked active
+      // nothing env-seeded baked in (only the never-seeded destination ref remains)
+      const saved = await settingsStore.get(1111111)
+      expect(saved?.language).toBeUndefined()
+      expect(saved?.fireflyAccessToken).toBeUndefined()
+
+      const rotated = createTestBot({
+        config: { ...envCreds, defaultLanguage: 'it' },
+        settingsStore,
+      })
+      const api2 = setupMockApi(rotated.bot)
+      await initializeBot(rotated.bot)
+      await rotated.bot.handleUpdate(generateMessageUpdate('/start', { isCommand: true }))
+      expect(lastText(api2)).toContain(i18n.t('it', 'welcome'))
+    })
+
+    it('an invalid DEFAULT_LANGUAGE starts the bot in English', async () => {
+      const { api, send } = await setup({
+        config: createConfig({
+          BOT_TOKEN: '123456789:ABCdefGHIjklMNOpqrsTUVwxyz',
+          DEFAULT_LANGUAGE: 'kl',
+        }),
+      })
+      await send('/start')
+      expect(lastText(api)).toContain(i18n.t('en', 'needToSet'))
     })
   })
 })

@@ -111,7 +111,7 @@ export const langMenu = new Menu<Context>('switch-lang').dynamic(() => {
         {
           text: (ctx) =>
             `${ctx.i18n.t(`labels.SWITCH_TO_${locale.toUpperCase()}`)}${
-              (ctx.settings?.language ?? 'en') === locale ? ' ✅' : ''
+              (ctx.settings?.language ?? ctx.config.defaultLanguage) === locale ? ' ✅' : ''
             }`,
           payload: locale,
         },

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { ENV_SETTING_ENTRIES } from '#root/lib/settings-store.js'
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -65,5 +66,24 @@ describe('architecture rules', () => {
     const main = readFileSync('src/main.ts', 'utf8')
     expect(main).not.toMatch(/\$\{REDIS_URL\b/)
     expect(main).toContain('${redisTarget(REDIS_URL)}')
+  })
+
+  it('i18n never imports the config singleton (cycle + throw-at-import reach)', () => {
+    const i18n = readFileSync('src/bot/i18n.ts', 'utf8')
+    expect(i18n).not.toMatch(/#root\/config\.js/)
+  })
+
+  it('every env-seeded setting is declared in the table and documented (issue #88: one row + docs)', () => {
+    // lib ← config ← bot: the table is the only place env wiring lives
+    for (const file of src) {
+      if (file.endsWith(path.join('lib', 'settings-store.ts'))) continue
+      expect(readFileSync(file, 'utf8'), file).not.toMatch(/process\.env\.(FIREFLY_|DEFAULT_)/)
+    }
+    const example = readFileSync('.example.env', 'utf8')
+    const readme = readFileSync('README.md', 'utf8')
+    for (const [, row] of ENV_SETTING_ENTRIES) {
+      expect(example, row.env).toMatch(new RegExp(`^#?${row.env}=`, 'm'))
+      expect(readme, row.env).toContain(row.env)
+    }
   })
 })

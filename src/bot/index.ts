@@ -2,7 +2,7 @@ import type { BotConfig, StorageAdapter } from 'grammy'
 import type { Context, SessionData } from '#root/bot/context.js'
 import type { Config } from '#root/config.js'
 import type { FireflyServiceFactory } from '#root/lib/firefly/service.js'
-import type { SettingsStore, UserSettings } from '#root/lib/settings-store.js'
+import type { EnvConfig, SettingsStore, UserSettings } from '#root/lib/settings-store.js'
 import type { Logger } from '#root/logger.js'
 import { sequentialize } from '@grammyjs/runner'
 import { session, Bot as TelegramBot } from 'grammy'
@@ -19,7 +19,7 @@ import { accessControl } from '#root/bot/middlewares/access-control.js'
 import { setLocaleFromSettings } from '#root/bot/middlewares/locale.js'
 import { requireSettings } from '#root/bot/middlewares/require-settings.js'
 import { updateLogger } from '#root/bot/middlewares/update-logger.js'
-import { defaultSettings } from '#root/lib/settings-store.js'
+import { defaultSettings, ENV_SETTING_ENTRIES } from '#root/lib/settings-store.js'
 
 export interface Dependencies {
   config: Config
@@ -33,51 +33,32 @@ function getSessionKey(ctx: Omit<Context, 'session'>) {
   return ctx.chat?.id.toString()
 }
 
-// Settings a user gets before they've saved any of their own: env-provided
-// Firefly credentials, or undefined when the deployment set none (unconfigured
-// users keep hitting the /settings gate).
+// Settings a user gets before they've saved any of their own: the env seed
+// built from ENV_SETTINGS, or undefined when env carries no Firefly
+// credentials (unconfigured users keep hitting the /settings gate).
 function envDefaults(config: Config): UserSettings | undefined {
   if (!config.fireflyUrl && !config.fireflyAccessToken) return undefined
-  const seeded = defaultSettings({
-    fireflyUrl: config.fireflyUrl,
-    fireflyApiUrl: config.fireflyApiUrl,
-    fireflyAccessToken: config.fireflyAccessToken,
-  })
-  // id-only ref (issue #61): name/type hydrate at first use in
-  // resolveDefaultAccounts — this runs per update, no API call here
-  if (config.defaultAssetAccountId) {
-    seeded.defaultSourceAccount = {
-      id: config.defaultAssetAccountId,
-      name: '',
-      type: 'asset',
-    }
+  const seeded = defaultSettings()
+  for (const [field, row] of ENV_SETTING_ENTRIES) {
+    const value = config[(row.configKey ?? field) as keyof EnvConfig]
+    Object.assign(seeded, { [field]: row.to ? row.to(value) : value })
   }
   return seeded
 }
 
-// Credential fields env may seed. A save persists them only when the user
-// chose their own value; otherwise they're dropped so env stays the live
-// source — a language switch must not bake env secrets into settings.json,
-// and rotating the env token must keep reaching such users.
-const CREDENTIAL_FIELDS = ['fireflyUrl', 'fireflyApiUrl', 'fireflyAccessToken'] as const
-
+// A save persists an env-seeded field only when the user chose their own
+// value; otherwise it's dropped so env stays the live source — a language
+// switch must not bake env secrets into settings.json, and rotating an env
+// var must keep reaching users who never chose their own.
 function toStored(
   env: UserSettings | undefined,
   stored: Partial<UserSettings> | undefined,
   incoming: UserSettings,
 ): Partial<UserSettings> {
   const out: Partial<UserSettings> = { ...incoming }
-  for (const field of CREDENTIAL_FIELDS) {
-    if (incoming[field] === env?.[field] && stored?.[field] === undefined) delete out[field]
-  }
-  // Same live-layer rule for the env-seeded default account: drop it while it
-  // still matches the env seed and the user never chose their own (compare by
-  // id — it's an object, and env-seeded refs never carry a name).
-  if (
-    !stored?.defaultSourceAccount &&
-    incoming.defaultSourceAccount.id === env?.defaultSourceAccount?.id
-  ) {
-    delete out.defaultSourceAccount
+  for (const [field, row] of ENV_SETTING_ENTRIES) {
+    const equals: (a: unknown, b: unknown) => boolean = row.equals ?? Object.is
+    if (stored?.[field] === undefined && equals(incoming[field], env?.[field])) delete out[field]
   }
   return out
 }
