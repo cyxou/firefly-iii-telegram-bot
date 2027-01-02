@@ -2,7 +2,7 @@ import type { BotConfig, StorageAdapter } from 'grammy'
 import type { Context, SessionData } from '#root/bot/context.js'
 import type { Config } from '#root/config.js'
 import type { FireflyServiceFactory } from '#root/lib/firefly/service.js'
-import type { SettingsStore, UserSettings } from '#root/lib/settings-store.js'
+import type { EnvConfig, SettingsStore, UserSettings } from '#root/lib/settings-store.js'
 import type { Logger } from '#root/logger.js'
 import { sequentialize } from '@grammyjs/runner'
 import { session, Bot as TelegramBot } from 'grammy'
@@ -19,7 +19,7 @@ import { accessControl } from '#root/bot/middlewares/access-control.js'
 import { setLocaleFromSettings } from '#root/bot/middlewares/locale.js'
 import { requireSettings } from '#root/bot/middlewares/require-settings.js'
 import { updateLogger } from '#root/bot/middlewares/update-logger.js'
-import { defaultSettings } from '#root/lib/settings-store.js'
+import { defaultSettings, ENV_SETTING_ENTRIES } from '#root/lib/settings-store.js'
 
 export interface Dependencies {
   config: Config
@@ -33,51 +33,35 @@ function getSessionKey(ctx: Omit<Context, 'session'>) {
   return ctx.chat?.id.toString()
 }
 
-// Settings a user gets before they've saved any of their own: env-provided
-// Firefly credentials, or undefined when the deployment set none (unconfigured
-// users keep hitting the /settings gate).
-function envDefaults(config: Config): UserSettings | undefined {
-  if (!config.fireflyUrl && !config.fireflyAccessToken) return undefined
-  const seeded = defaultSettings({
-    fireflyUrl: config.fireflyUrl,
-    fireflyApiUrl: config.fireflyApiUrl,
-    fireflyAccessToken: config.fireflyAccessToken,
-  })
-  // id-only ref (issue #61): name/type hydrate at first use in
-  // resolveDefaultAccounts — this runs per update, no API call here
-  if (config.defaultAssetAccountId) {
-    seeded.defaultSourceAccount = {
-      id: config.defaultAssetAccountId,
-      name: '',
-      type: 'asset',
-    }
+// The env seed: every ENV_SETTINGS row, always — credentials are '' when the
+// deployment set none. It is the layer under whatever the user stored and the
+// reference for the drop-on-save rule; whether ctx.settings exists at all is a
+// separate question (the credential gate in createBot).
+function envDefaults(config: Config): UserSettings {
+  const seeded = defaultSettings()
+  for (const [field, row] of ENV_SETTING_ENTRIES) {
+    const value = config[(row.configKey ?? field) as keyof EnvConfig]
+    Object.assign(seeded, { [field]: row.to ? row.to(value) : value })
   }
   return seeded
 }
 
-// Credential fields env may seed. A save persists them only when the user
-// chose their own value; otherwise they're dropped so env stays the live
-// source — a language switch must not bake env secrets into settings.json,
-// and rotating the env token must keep reaching such users.
-const CREDENTIAL_FIELDS = ['fireflyUrl', 'fireflyApiUrl', 'fireflyAccessToken'] as const
-
+// A save persists an env-seeded field only when the user chose their own
+// value; otherwise it's dropped so env stays the live source — a language
+// switch must not bake env secrets into settings.json, and rotating an env
+// var must keep reaching users who never chose their own.
 function toStored(
-  env: UserSettings | undefined,
+  config: Config,
+  env: UserSettings,
   stored: Partial<UserSettings> | undefined,
   incoming: UserSettings,
 ): Partial<UserSettings> {
   const out: Partial<UserSettings> = { ...incoming }
-  for (const field of CREDENTIAL_FIELDS) {
-    if (incoming[field] === env?.[field] && stored?.[field] === undefined) delete out[field]
-  }
-  // Same live-layer rule for the env-seeded default account: drop it while it
-  // still matches the env seed and the user never chose their own (compare by
-  // id — it's an object, and env-seeded refs never carry a name).
-  if (
-    !stored?.defaultSourceAccount &&
-    incoming.defaultSourceAccount.id === env?.defaultSourceAccount?.id
-  ) {
-    delete out.defaultSourceAccount
+  for (const [field, row] of ENV_SETTING_ENTRIES) {
+    // no DEFAULT_LANGUAGE: the seed is the hard-coded default, nothing to follow
+    if (field === 'language' && config.defaultLanguage === '') continue
+    const equals: (a: unknown, b: unknown) => boolean = row.equals ?? Object.is
+    if (stored?.[field] === undefined && equals(incoming[field], env[field])) delete out[field]
   }
   return out
 }
@@ -90,20 +74,18 @@ export function createBot(token: string, deps: Dependencies, botConfig?: BotConf
     ctx.config = deps.config
     ctx.logger = deps.logger.child({ update_id: ctx.update.update_id })
     const stored = ctx.from ? await deps.settingsStore.get(ctx.from.id) : undefined
-    // Stored settings (what the user set themselves) override env credentials
+    // Stored settings (what the user set themselves) override the env seed
     // field by field; env backfills the rest and rotates freely underneath.
+    // Gate (unchanged): a user with nothing stored and no env credentials has
+    // no ctx.settings, so the /settings gate keeps catching them. The seed
+    // itself is still on ctx so flows that build a save start from it.
     const env = envDefaults(deps.config)
-    ctx.settings =
-      (stored ?? env)
-        ? {
-            ...defaultSettings(),
-            ...env,
-            ...stored,
-          }
-        : undefined
-    ctx.firefly = deps.firefly(ctx.settings ?? defaultSettings())
+    const configured = env.fireflyUrl !== '' || env.fireflyAccessToken !== ''
+    ctx.envSettings = env
+    ctx.settings = stored || configured ? { ...defaultSettings(), ...env, ...stored } : undefined
+    ctx.firefly = deps.firefly(ctx.settings ?? env)
     ctx.saveSettings = async (settings) => {
-      await deps.settingsStore.save(ctx.from!.id, toStored(env, stored, settings))
+      await deps.settingsStore.save(ctx.from!.id, toStored(deps.config, env, stored, settings))
       ctx.settings = settings
     }
     await next()

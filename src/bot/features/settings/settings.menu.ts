@@ -4,13 +4,12 @@ import { createMainKeyboard, generateWelcomeMessage } from '#root/bot/helpers/ke
 import { escapeMarkdown } from '#root/bot/helpers/markdown.js'
 import { locales } from '#root/bot/i18n.js'
 import { AccountTypeFilter } from '#root/lib/firefly/service.js'
-import { defaultSettings } from '#root/lib/settings-store.js'
 import { BOT_VERSION } from '#root/version.js'
 
 // Ported from legacy/composers/settings.ts (v1 menus, same ids).
 
 export function settingsText(ctx: Context) {
-  const s = ctx.settings ?? defaultSettings()
+  const s = ctx.settings ?? ctx.envSettings
   const accessToken = s.fireflyAccessToken.replace(/(.{4})(.*?)(.{4})$/, '$1...$3')
   return ctx.i18n.t('settings.whatDoYouWantToChange', {
     botVersion: BOT_VERSION, // semver — no Markdown metachars, no escape needed
@@ -64,7 +63,7 @@ export const settingsMenu = new Menu<Context>('settings')
   .dynamic(async (ctx) => {
     // Render-only: reads durable settings, never writes session (dynamic re-runs on every click).
     const range = new MenuRange<Context>()
-    const s = ctx.settings ?? defaultSettings()
+    const s = ctx.settings ?? ctx.envSettings
     if (s.fireflyUrl && s.fireflyAccessToken) {
       range.text((ctx) => ctx.i18n.t('labels.TEST_CONNECTION'), testConnection).row()
       range
@@ -111,13 +110,13 @@ export const langMenu = new Menu<Context>('switch-lang').dynamic(() => {
         {
           text: (ctx) =>
             `${ctx.i18n.t(`labels.SWITCH_TO_${locale.toUpperCase()}`)}${
-              (ctx.settings?.language ?? 'en') === locale ? ' ✅' : ''
+              (ctx.settings ?? ctx.envSettings).language === locale ? ' ✅' : ''
             }`,
           payload: locale,
         },
         async (ctx) => {
           // payload travels in ctx.match — no closure/session reads needed for logic
-          const s = ctx.settings ?? defaultSettings()
+          const s = ctx.settings ?? ctx.envSettings
           await ctx.saveSettings({ ...s, language: ctx.match! })
           ctx.i18n.locale(ctx.match!)
           ctx.menu.update() // menu@1.5: lazy void — no await needed
@@ -137,7 +136,7 @@ export const langMenu = new Menu<Context>('switch-lang').dynamic(() => {
 
 export const defaultAccountMenu = new Menu<Context>('set-default-account').dynamic(async (ctx) => {
   const range = new MenuRange<Context>()
-  const s = ctx.settings ?? defaultSettings()
+  const s = ctx.settings ?? ctx.envSettings
   const accounts = await ctx.firefly.listAccounts(AccountTypeFilter.Asset)
   if (!accounts.length) {
     return range
@@ -151,12 +150,12 @@ export const defaultAccountMenu = new Menu<Context>('set-default-account').dynam
         {
           text: (ctx) =>
             `${acc.attributes.name}${
-              (ctx.settings ?? defaultSettings()).defaultSourceAccount.id === acc.id ? ' ✅' : ''
+              (ctx.settings ?? ctx.envSettings).defaultSourceAccount.id === acc.id ? ' ✅' : ''
             }`,
           payload: acc.id,
         },
         async (ctx) => {
-          const current = ctx.settings ?? defaultSettings()
+          const current = ctx.settings ?? ctx.envSettings
           if (current.defaultSourceAccount.id === ctx.match) return
           const account = await ctx.firefly.getAccount(ctx.match!)
           await ctx.saveSettings({
@@ -180,7 +179,7 @@ export const defaultAccountMenu = new Menu<Context>('set-default-account').dynam
 })
 
 async function testConnection(ctx: Context) {
-  const s = ctx.settings ?? defaultSettings()
+  const s = ctx.settings ?? ctx.envSettings
   if (!s.fireflyUrl || !s.fireflyApiUrl) {
     await ctx.reply(
       ctx.i18n.t('settings.specifySmthFirst', {

@@ -54,8 +54,10 @@ features → unhandled (last).
 - **Session** (`src/bot/context.ts`): one optional field per flow (e.g. `settingsFlow`).
   NEVER a shared `step` string (lint-tested). Flow state may expire (24h Redis TTL).
 - **Credentials** live in `src/lib/settings-store.ts` (data/settings.json), never in session.
-  Env (`FIREFLY_URL`/`FIREFLY_ACCESS_TOKEN`) seeds users with no stored settings
-  (`bot/index.ts` `envDefaults`) — stored settings always win.
+  Env-seeded settings are one row each in `ENV_SETTINGS` (same file): `bot/index.ts`
+  `envDefaults` layers them under EVERY user, stored values win field by field, and
+  `toStored` drops a saved field that still equals the env seed (env stays the live
+  source). A new setting is a row + `.example.env` + README line.
 - **Firefly access** only through `FireflyService` (`src/lib/firefly/service.ts`).
   `src/lib/firefly/generated/` is codegen output — never hand-edit (except
   `model/currency-update.ts`, hand-preserved across regens).

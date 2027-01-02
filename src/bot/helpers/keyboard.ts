@@ -1,6 +1,5 @@
 import type { Context } from '#root/bot/context.js'
 import { Keyboard } from 'grammy'
-import { defaultSettings } from '#root/lib/settings-store.js'
 
 // Ported from legacy/composers/helpers.ts (createMainKeyboard /
 // generateWelcomeMessage) — layout and hint order are muscle memory for v1
@@ -18,7 +17,7 @@ export function createMainKeyboard(ctx: Context) {
 }
 
 export function generateWelcomeMessage(ctx: Context) {
-  const { fireflyUrl, fireflyAccessToken } = ctx.settings ?? defaultSettings()
+  const { fireflyUrl, fireflyAccessToken } = ctx.settings ?? ctx.envSettings
   const isConfigured = !!(fireflyUrl && fireflyAccessToken)
 
   let msg = ctx.i18n.t('welcome')

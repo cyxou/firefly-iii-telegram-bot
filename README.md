@@ -71,7 +71,7 @@ First you'll have to [generate a Telegram Bot token through BotFather](https://c
 
 Copy _.example.env_ to _.env_, fill in `BOT_TOKEN` (and optionally
 `FIREFLY_URL` + `FIREFLY_ACCESS_TOKEN` — plus `DEFAULT_ASSET_ACCOUNT_ID` for a
-default asset account — to skip in-bot configuration), then:
+default asset account, or `DEFAULT_LANGUAGE` for the bot language — to skip in-bot configuration), then:
 
 ```shell
 docker compose up -d
@@ -124,6 +124,31 @@ For this you need to have [Bun](https://bun.sh) ≥ 1 installed.
 If you'll have certificate errors when trying to connect to Firefly III instance,
 stop the bot, do `export NODE_TLS_REJECT_UNAUTHORIZED=0` in your shell and start the
 bot.
+
+### Pre-configured settings (env vars)
+
+Some per-user settings can be seeded from the environment for every user who
+hasn't saved their own. Env stays the live source for those fields: nothing
+seeded from env is written to `settings.json`, a user's own choice always
+wins, and rotating a var reaches everyone who never chose their own.
+
+| Env var                    | Setting               | Notes                                                                                                           |
+| -------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `FIREFLY_URL`              | Firefly URL           |                                                                                                                 |
+| `FIREFLY_ACCESS_TOKEN`     | Firefly access token  |                                                                                                                 |
+| `FIREFLY_API_URL`          | Firefly API URL       | defaults to `FIREFLY_URL` + `/api`                                                                              |
+| `DEFAULT_ASSET_ACCOUNT_ID` | Default asset account | account id as in the Firefly UI URL                                                                             |
+| `DEFAULT_LANGUAGE`         | Bot language          | `ru`, `it`, `en` or `es` (case-insensitive); default `en`. Invalid values fall back to `en` with a boot warning |
+
+Earlier versions stored `en` as every user's language whether or not they had
+picked one. On the first start after upgrading, the bot removes that stored `en`
+once (it leaves a `migrated:env-seed` key in `settings.json`). Users who had
+explicitly picked English follow `DEFAULT_LANGUAGE` until they pick it again.
+
+Adding another env-seeded setting is one row in the `ENV_SETTINGS` table
+(`src/lib/settings-store.ts`: env var name, valibot schema, optional equality)
+plus a line in `.example.env` and this table — nothing else. (The `LANGUAGE`
+name is deliberately avoided: it is a standard POSIX locale variable.)
 
 ## Access Control & Security
 

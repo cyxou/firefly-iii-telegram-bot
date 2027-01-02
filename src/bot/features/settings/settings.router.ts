@@ -1,6 +1,5 @@
 import type { Context } from '#root/bot/context.js'
 import { Router } from '@grammyjs/router'
-import { defaultSettings } from '#root/lib/settings-store.js'
 import { cancelMenu, settingsMenu, settingsText } from './settings.menu.js'
 
 // Keyed on this flow's OWN session field — flows cannot re-point each other.
@@ -14,7 +13,7 @@ settingsRouter.route('url', async (ctx) => {
     await ctx.reply(ctx.i18n.t('settings.badUrl'), { reply_markup: cancelMenu })
     return
   }
-  const s = ctx.settings ?? defaultSettings()
+  const s = ctx.settings ?? ctx.envSettings
   await ctx.saveSettings({
     ...s,
     fireflyUrl: text,
@@ -30,7 +29,7 @@ settingsRouter.route('api_url', async (ctx) => {
     await ctx.reply(ctx.i18n.t('settings.badUrl'), { reply_markup: cancelMenu })
     return
   }
-  const s = ctx.settings ?? defaultSettings()
+  const s = ctx.settings ?? ctx.envSettings
   await ctx.saveSettings({ ...s, fireflyApiUrl: text })
   ctx.session.settingsFlow = undefined
   await ctx.reply(settingsText(ctx), { parse_mode: 'Markdown', reply_markup: settingsMenu })
@@ -42,7 +41,7 @@ settingsRouter.route('token', async (ctx) => {
     await ctx.reply(ctx.i18n.t('settings.badAccessToken'), { reply_markup: cancelMenu })
     return
   }
-  const s = ctx.settings ?? defaultSettings()
+  const s = ctx.settings ?? ctx.envSettings
   await ctx.saveSettings({ ...s, fireflyAccessToken: text })
   ctx.session.settingsFlow = undefined
   await ctx.reply(settingsText(ctx), { parse_mode: 'Markdown', reply_markup: settingsMenu })

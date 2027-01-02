@@ -7,8 +7,13 @@ import 'dayjs/locale/ru'
 import 'dayjs/locale/en'
 import 'dayjs/locale/es'
 import 'dayjs/locale/it'
+import { DEFAULT_LANGUAGE, locales } from '#root/lib/settings-store.js'
 
-const defaultLanguage = 'en'
+// Missing-key fallback for the I18n instance. The locale a user without
+// settings gets is ctx.config.defaultLanguage (DEFAULT_LANGUAGE, 'en' when
+// unset), read in middlewares/locale.ts — this file must not import the config
+// singleton.
+const defaultLanguage = DEFAULT_LANGUAGE
 
 dayjs.locale(defaultLanguage)
 dayjs.extend(localizedFormat)
@@ -24,7 +29,5 @@ const i18n = new I18n({
     uppercase: (value: string) => value.toUpperCase(),
   },
 })
-
-const locales = ['ru', 'it', 'en', 'es'] as const
 
 export { defaultLanguage, i18n, locales }
