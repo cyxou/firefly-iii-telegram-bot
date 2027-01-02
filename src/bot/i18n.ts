@@ -10,8 +10,9 @@ import 'dayjs/locale/it'
 import { DEFAULT_LANGUAGE, locales } from '#root/lib/settings-store.js'
 
 // Missing-key fallback for the I18n instance. The locale a user without
-// settings gets is ctx.config.defaultLanguage (DEFAULT_LANGUAGE), read in
-// middlewares/locale.ts — this file must not import the config singleton.
+// settings gets is ctx.config.defaultLanguage (DEFAULT_LANGUAGE, 'en' when
+// unset), read in middlewares/locale.ts — this file must not import the config
+// singleton.
 const defaultLanguage = DEFAULT_LANGUAGE
 
 dayjs.locale(defaultLanguage)

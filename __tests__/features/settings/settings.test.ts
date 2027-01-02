@@ -388,6 +388,19 @@ describe('settings feature', () => {
         expect(lastText(rotated.api)).toContain(i18n.t('it', 'welcome'))
       })
 
+      it('picking English with no DEFAULT_LANGUAGE set is a choice that outlives a later one', async () => {
+        // the seed is the hard-coded 'en' here, so this pick equals it — but there
+        // is no env value to follow, so it must not be dropped as "just the seed"
+        const { send, click, settingsStore } = await setup()
+        await send('/settings')
+        await click('🌐 Language')
+        await click('🇬🇧 English ✅')
+        expect((await settingsStore.get(1111111))?.language).toBe('en')
+        const rotated = await restart(settingsStore, { defaultLanguage: 'ru' })
+        await rotated.bot.handleUpdate(generateMessageUpdate('/start', { isCommand: true }))
+        expect(lastText(rotated.api)).toContain(i18n.t('en', 'welcome'))
+      })
+
       it('a user who picks another language keeps it across restarts', async () => {
         const { send, click, settingsStore } = await setup({ config: ruConfig })
         await send('/settings')

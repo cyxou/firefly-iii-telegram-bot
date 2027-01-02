@@ -51,12 +51,15 @@ function envDefaults(config: Config): UserSettings {
 // switch must not bake env secrets into settings.json, and rotating an env
 // var must keep reaching users who never chose their own.
 function toStored(
+  config: Config,
   env: UserSettings,
   stored: Partial<UserSettings> | undefined,
   incoming: UserSettings,
 ): Partial<UserSettings> {
   const out: Partial<UserSettings> = { ...incoming }
   for (const [field, row] of ENV_SETTING_ENTRIES) {
+    // no DEFAULT_LANGUAGE: the seed is the hard-coded default, nothing to follow
+    if (field === 'language' && config.defaultLanguage === '') continue
     const equals: (a: unknown, b: unknown) => boolean = row.equals ?? Object.is
     if (stored?.[field] === undefined && equals(incoming[field], env[field])) delete out[field]
   }
@@ -82,7 +85,7 @@ export function createBot(token: string, deps: Dependencies, botConfig?: BotConf
     ctx.settings = stored || configured ? { ...defaultSettings(), ...env, ...stored } : undefined
     ctx.firefly = deps.firefly(ctx.settings ?? env)
     ctx.saveSettings = async (settings) => {
-      await deps.settingsStore.save(ctx.from!.id, toStored(env, stored, settings))
+      await deps.settingsStore.save(ctx.from!.id, toStored(deps.config, env, stored, settings))
       ctx.settings = settings
     }
     await next()

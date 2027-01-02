@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -44,6 +44,30 @@ describe('settings store', () => {
     expect(s.language).toBe('en')
     expect(s.defaultSourceAccount).toEqual({ id: '', type: '', name: '' })
     expect(s.fireflyAccessToken).toBe('')
+  })
+
+  it('strips the baked-in en from pre-env-seed records once, on boot', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ffbot-'))
+    dirs.push(dir)
+    const file = path.join(dir, 'settings.json')
+    // written before the env seed existed: every record spread defaultSettings(),
+    // so language 'en' says nothing about whether the user chose it
+    await writeFile(
+      file,
+      JSON.stringify({
+        1: defaultSettings({ fireflyUrl: 'u' }),
+        2: defaultSettings({ language: 'it' }),
+      }),
+    )
+
+    const store = createFileSettingsStore(file)
+    expect((await store.get(1))?.language).toBeUndefined()
+    expect((await store.get(1))?.fireflyUrl).toBe('u')
+    expect((await store.get(2))?.language).toBe('it')
+
+    // after the strip an explicit 'en' pick is the user's, and the next boot leaves it
+    await store.save(1, { fireflyUrl: 'u', language: 'en' })
+    expect((await createFileSettingsStore(file).get(1))?.language).toBe('en')
   })
 
   it('memory store is independent per instance', async () => {

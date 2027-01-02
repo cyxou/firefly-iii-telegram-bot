@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import * as v from 'valibot'
+import { logger } from '#root/logger.js'
 
 export const locales = ['ru', 'it', 'en', 'es'] as const
 export const DEFAULT_LANGUAGE = 'en'
@@ -28,11 +29,11 @@ export interface UserSettings {
 // AnyEnvSetting, and strict parameter contravariance would reject that.
 export interface EnvSetting<F extends keyof UserSettings, T extends string = string> {
   env: string
-  /** parses the raw value ('' counts as unset) */
+  /** parses the raw value ('' — blank, in fact — counts as unset) */
   schema: v.GenericSchema<unknown, T>
   /** Config field the parsed value lands in; the UserSettings field unless set */
   configKey?: string
-  /** Config value -> UserSettings field (identity unless set) */
+  /** Config value -> UserSettings field (identity unless set); '' arrives as unset */
   to?(value: T): UserSettings[F]
   /** equality for the drop-on-save rule (Object.is unless set) */
   equals?(a: UserSettings[F] | undefined, b: UserSettings[F] | undefined): boolean
@@ -65,7 +66,13 @@ export const ENV_SETTINGS = {
   language: {
     env: 'DEFAULT_LANGUAGE',
     configKey: 'defaultLanguage' as const,
-    schema: v.optional(v.picklist(locales), DEFAULT_LANGUAGE),
+    // '' when unset, like every other row: an unset var has no value for the
+    // drop-on-save rule to follow (bot/index.ts toStored)
+    schema: v.optional(
+      v.pipe(v.string(), v.trim(), v.toLowerCase(), v.union([v.literal(''), v.picklist(locales)])),
+      '',
+    ),
+    to: (value) => value || DEFAULT_LANGUAGE,
     // cosmetic default: a typo must not take the bot down
     fallback: DEFAULT_LANGUAGE,
   },
@@ -114,23 +121,55 @@ export function defaultSettings(overrides: Partial<UserSettings> = {}): UserSett
   }
 }
 
+// Records written before the env seed existed spread defaultSettings(), so
+// they all carry language 'en' whether or not the user chose it — and a stored
+// language hides DEFAULT_LANGUAGE. Stripped once per store on boot. The marker
+// (Telegram ids are numeric, so it is never a user) keeps the strip from eating
+// an explicit 'en' pick made after it.
+const MIGRATED = 'migrated:env-seed'
+
 export function createFileSettingsStore(filePath: string): SettingsStore {
-  async function readAll(): Promise<Record<string, Partial<UserSettings>>> {
+  type File = Record<string, Partial<UserSettings>>
+  async function readAll(): Promise<File> {
     try {
       return JSON.parse(await readFile(filePath, 'utf8'))
     } catch {
       return {}
     }
   }
+  const writeAll = async (all: File) => {
+    await mkdir(path.dirname(filePath), { recursive: true })
+    await writeFile(filePath, `${JSON.stringify(all, null, 2)}\n`)
+  }
+  async function migrate() {
+    let all: File
+    try {
+      all = JSON.parse(await readFile(filePath, 'utf8'))
+    } catch {
+      return // absent or unreadable: nothing to strip, nothing to overwrite
+    }
+    if (all[MIGRATED]) return
+    for (const record of Object.values(all)) {
+      if (record?.language === DEFAULT_LANGUAGE) delete record.language
+    }
+    await writeAll(Object.assign(all, { [MIGRATED]: true }))
+  }
+  // A failed strip must not take the bot down: it only means DEFAULT_LANGUAGE
+  // stays hidden behind the old baked-in values until the next boot.
+  const migrated = migrate().catch((err: unknown) =>
+    logger.warn({ err }, 'settings.json: could not strip the legacy default language'),
+  )
   return {
     async get(userId) {
+      await migrated
       return (await readAll())[String(userId)]
     },
     async save(userId, settings) {
+      await migrated
       const all = await readAll()
       all[String(userId)] = settings
-      await mkdir(path.dirname(filePath), { recursive: true })
-      await writeFile(filePath, `${JSON.stringify(all, null, 2)}\n`)
+      // every file this code writes is post-strip, fresh installs included
+      await writeAll(Object.assign(all, { [MIGRATED]: true }))
     },
   }
 }

@@ -32,7 +32,7 @@ describe('createConfig', () => {
     expect(c.fireflyUrl).toBe('')
     expect(c.fireflyApiUrl).toBe('')
     expect(c.defaultAssetAccountId).toBe('')
-    expect(c.defaultLanguage).toBe('en')
+    expect(c.defaultLanguage).toBe('') // '' = unset; the seed resolves it to en
   })
 
   it('rejects a malformed bot token', () => {
@@ -63,10 +63,10 @@ describe('createConfig', () => {
       expect(config).toMatchObject(expected)
     })
 
-    it('an empty env var counts as unset', () => {
+    it.each(['', '   '])('a blank env var (%j) counts as unset', (blank) => {
       const unset = createConfig({ BOT_TOKEN }) as Record<string, unknown>
       for (const [field, row] of ENV_SETTING_ENTRIES) {
-        const empty = createConfig({ BOT_TOKEN, [row.env]: '' }) as Record<string, unknown>
+        const empty = createConfig({ BOT_TOKEN, [row.env]: blank }) as Record<string, unknown>
         expect(empty[configKey(field, row)], row.env).toEqual(unset[configKey(field, row)])
       }
     })
@@ -76,6 +76,14 @@ describe('createConfig', () => {
     it('accepts every shipped locale', () => {
       for (const locale of locales) {
         expect(createConfig({ BOT_TOKEN, DEFAULT_LANGUAGE: locale }).defaultLanguage).toBe(locale)
+      }
+    })
+
+    it('is case- and whitespace-insensitive', () => {
+      for (const spelling of ['RU', 'It', ' es ']) {
+        expect(createConfig({ BOT_TOKEN, DEFAULT_LANGUAGE: spelling }).defaultLanguage).toBe(
+          spelling.trim().toLowerCase(),
+        )
       }
     })
 

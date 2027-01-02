@@ -36,7 +36,8 @@ export function createConfig(
   const env = {} as Record<keyof EnvConfig, string>
   for (const [field, row] of ENV_SETTING_ENTRIES) {
     const key = (row.configKey ?? field) as keyof EnvConfig
-    const raw = input[row.env] || undefined // '' counts as unset (.example.env ships blanks)
+    // .example.env ships blank values; a stray space must not read as configured
+    const raw = input[row.env]?.trim() || undefined
     const parsed = v.safeParse(row.schema, raw)
     if (parsed.success) env[key] = parsed.output
     else if (row.fallback !== undefined) {

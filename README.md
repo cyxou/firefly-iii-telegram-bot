@@ -132,13 +132,18 @@ hasn't saved their own. Env stays the live source for those fields: nothing
 seeded from env is written to `settings.json`, a user's own choice always
 wins, and rotating a var reaches everyone who never chose their own.
 
-| Env var                    | Setting               | Notes                                                                                        |
-| -------------------------- | --------------------- | -------------------------------------------------------------------------------------------- |
-| `FIREFLY_URL`              | Firefly URL           |                                                                                              |
-| `FIREFLY_ACCESS_TOKEN`     | Firefly access token  |                                                                                              |
-| `FIREFLY_API_URL`          | Firefly API URL       | defaults to `FIREFLY_URL` + `/api`                                                           |
-| `DEFAULT_ASSET_ACCOUNT_ID` | Default asset account | account id as in the Firefly UI URL                                                          |
-| `DEFAULT_LANGUAGE`         | Bot language          | `ru`, `it`, `en` or `es`; default `en`. Invalid values fall back to `en` with a boot warning |
+| Env var                    | Setting               | Notes                                                                                                           |
+| -------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `FIREFLY_URL`              | Firefly URL           |                                                                                                                 |
+| `FIREFLY_ACCESS_TOKEN`     | Firefly access token  |                                                                                                                 |
+| `FIREFLY_API_URL`          | Firefly API URL       | defaults to `FIREFLY_URL` + `/api`                                                                              |
+| `DEFAULT_ASSET_ACCOUNT_ID` | Default asset account | account id as in the Firefly UI URL                                                                             |
+| `DEFAULT_LANGUAGE`         | Bot language          | `ru`, `it`, `en` or `es` (case-insensitive); default `en`. Invalid values fall back to `en` with a boot warning |
+
+Earlier versions stored `en` as every user's language whether or not they had
+picked one. On the first start after upgrading, the bot removes that stored `en`
+once (it leaves a `migrated:env-seed` key in `settings.json`). Users who had
+explicitly picked English follow `DEFAULT_LANGUAGE` until they pick it again.
 
 Adding another env-seeded setting is one row in the `ENV_SETTINGS` table
 (`src/lib/settings-store.ts`: env var name, valibot schema, optional equality)
