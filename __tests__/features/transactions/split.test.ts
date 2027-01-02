@@ -20,9 +20,10 @@ const CONFIGURED = defaultSettings({
   fireflyAccessToken: 'x'.repeat(500),
 })
 
-const ERROR_REPLY = 'An error occurred!' // common.errorOccurred (error boundary)
 const ADD_SPLIT = '➕ Add split'
 const CREATE = '✅ Create'
+const CANCEL = '✖ Cancel'
+const GROUP_KEYBOARD = [ADD_SPLIT, CREATE, CANCEL] // the one static keyboard of split mode
 
 async function setup() {
   const base = createTestFireflyService({
@@ -57,6 +58,8 @@ const last = (api: ReturnType<typeof setupMockApi>, method: string): OutgoingReq
     .filter((r) => r.method === method)
     .at(-1)!
 const text = (req: OutgoingRequest) => (req.payload as { text?: string }).text ?? ''
+const messageId = (req: OutgoingRequest) =>
+  (req.payload as { message_id?: number }).message_id ?? req.resultMessageId
 const keyboard = (req: OutgoingRequest) =>
   ((req.payload as any).reply_markup?.inline_keyboard ?? []) as { text: string }[][]
 const buttonLabels = (req: OutgoingRequest) =>
@@ -65,16 +68,16 @@ const buttonLabels = (req: OutgoingRequest) =>
     .map((b) => b.text)
 
 describe('multi-split creation (issue #56)', () => {
-  it('"25" → Add split → two splits → ONE store call carrying both; record lists both, no Edit button', async () => {
+  it('"25" → Add split → two typed splits → ONE store call carrying both; record lists both, no Edit button', async () => {
     const { api, click, sendText, stores, firefly } = await setup()
     await sendText('25')
     expect(buttonLabels(last(api, 'sendMessage'))).toContain(ADD_SPLIT)
 
-    // opt-in: the picker message becomes the split-1 prompt, keyboard cleared
+    // opt-in: the picker message becomes the split-1 prompt, with the group keyboard
     await click(ADD_SPLIT)
     const prompt = last(api, 'editMessageText')
     expect(text(prompt)).toContain('split 1')
-    expect(keyboard(prompt)).toEqual([])
+    expect(buttonLabels(prompt)).toEqual(GROUP_KEYBOARD)
 
     // every split is typed the same way as a quick add: "description amount"
     await sendText('Beer 5')
@@ -90,24 +93,19 @@ describe('multi-split creation (issue #56)', () => {
     expect(text(summary)).toContain('Beer')
     expect(text(summary)).toContain('Food')
     expect(text(summary)).toContain('25') // the amount that opened the flow is the announced total
-    expect(buttonLabels(summary)).toEqual([ADD_SPLIT, CREATE])
+    expect(buttonLabels(summary)).toEqual(GROUP_KEYBOARD)
     expect(stores).toHaveLength(0) // nothing stored until Create
-    const deleted = last(api, 'deleteMessage').payload as { message_id: number }
-    expect(deleted.message_id).toBe(picker.resultMessageId) // the picker message goes away
+    expect((last(api, 'deleteMessage').payload as { message_id: number }).message_id).toBe(
+      picker.resultMessageId,
+    ) // the picker message goes away
 
-    // split 2: the summary message itself becomes the prompt, keyboard kept
-    await click(ADD_SPLIT)
-    const prompt2 = last(api, 'editMessageText')
-    expect(text(prompt2)).toContain('split 2')
-    expect((prompt2.payload as { message_id: number }).message_id).toBe(summary.resultMessageId)
-    expect(buttonLabels(prompt2)).toEqual([ADD_SPLIT, CREATE]) // markup-less edit: the menu lib re-injects the keyboard
-
+    // split 2 is typed WITHOUT pressing ➕: while the group is open, every text is a split
     await sendText('Rent_2 15')
     await click('Rent')
     const summary2 = last(api, 'editMessageText')
     expect(text(summary2)).toContain('15')
     expect(text(summary2)).toContain('Rent\\_2') // user values escaped (legacy Markdown)
-    expect((summary2.payload as { message_id: number }).message_id).toBe(summary.resultMessageId) // in place
+    expect(messageId(summary2)).toBe(summary.resultMessageId) // summary edited in place
 
     await click(CREATE)
     expect(stores).toHaveLength(1)
@@ -122,7 +120,7 @@ describe('multi-split creation (issue #56)', () => {
 
     // record: every split listed, same message as the summary, NO Edit button
     const record = last(api, 'editMessageText')
-    expect((record.payload as { message_id: number }).message_id).toBe(summary.resultMessageId)
+    expect(messageId(record)).toBe(summary.resultMessageId)
     expect(text(record)).toContain('Beer')
     expect(text(record)).toContain('Rent\\_2')
     expect(text(record)).toContain('Checking')
@@ -137,7 +135,107 @@ describe('multi-split creation (issue #56)', () => {
     expect(created[0]!.attributes.transactions).toHaveLength(2)
   })
 
-  it('garbage at the split prompt → retry hint, nothing stored, flow alive', async () => {
+  it('➕ on the summary is only a prompt: the summary message becomes it, keyboard re-injected', async () => {
+    const { api, click, sendText, stores } = await setup()
+    await sendText('25')
+    await click(ADD_SPLIT)
+    await sendText('Beer 5')
+    await click('Food')
+    await click(ADD_SPLIT)
+    const prompt2 = last(api, 'editMessageText')
+    expect(text(prompt2)).toContain('split 2')
+    expect(buttonLabels(prompt2)).toEqual(GROUP_KEYBOARD) // markup-less edit: the menu lib re-injects it
+    expect(stores).toHaveLength(0)
+    await sendText('Snacks 3')
+    expect(text(last(api, 'sendMessage'))).toContain('(split 2)') // the prompt leads to split 2's picker
+  })
+
+  // review: a typed message during an unfinished group must never become a
+  // standalone transaction nor discard the group (the beads yje / PR #77 class)
+  it('text typed while the group is open is a split — never a separate store, group intact', async () => {
+    const { api, click, sendText, stores } = await setup()
+    await sendText('25')
+    await click(ADD_SPLIT)
+    await sendText('Beer 5')
+    await click('Food')
+    await sendText('Wine 7') // no ➕ pressed: must NOT be a quick add
+    expect(stores).toHaveLength(0)
+    expect(text(last(api, 'sendMessage'))).toContain('(split 2)')
+    await sendText('15') // amount only: a split too (description N/A), not a fresh slow add
+    expect(stores).toHaveLength(0)
+    expect(text(last(api, 'sendMessage'))).toContain('(split 2)')
+    await click('Rent')
+    await click(CREATE)
+    expect(stores).toHaveLength(1) // ONE store, the whole group
+    expect((stores[0] as TransactionSplitStore[]).map((s) => [s.amount, s.description])).toEqual([
+      ['5', 'Beer'],
+      ['15', 'N/A'],
+    ])
+  })
+
+  it('✖ Cancel from the first prompt: nothing stored, the message says so, text input is free again', async () => {
+    const { api, click, sendText, stores } = await setup()
+    await sendText('25')
+    const pickerId = last(api, 'sendMessage').resultMessageId
+    await click(ADD_SPLIT)
+    await click(CANCEL)
+    const cancelled = last(api, 'editMessageText')
+    expect(messageId(cancelled)).toBe(pickerId)
+    expect(text(cancelled)).toContain('nothing was stored')
+    expect(keyboard(cancelled)).toEqual([])
+    expect(stores).toHaveLength(0)
+    // the flow is gone: the next text is a fresh quick transaction
+    await sendText('Beer 5')
+    expect(stores).toHaveLength(1)
+    expect(Array.isArray(stores[0])).toBe(false)
+  })
+
+  it('✖ Cancel from the summary with a finished split: nothing stored', async () => {
+    const { api, click, sendText, stores } = await setup()
+    await sendText('25')
+    await click(ADD_SPLIT)
+    await sendText('Beer 5')
+    await click('Food')
+    const summaryId = last(api, 'sendMessage').resultMessageId
+    await click(CANCEL)
+    expect(text(last(api, 'editMessageText'))).toContain('nothing was stored')
+    expect(messageId(last(api, 'editMessageText'))).toBe(summaryId)
+    expect(stores).toHaveLength(0)
+    await sendText('Stuff 9') // free text input again
+    expect(stores).toHaveLength(1)
+    expect(Array.isArray(stores[0])).toBe(false)
+  })
+
+  it('✖ Cancel while a split prompt is pending (➕ pressed): nothing stored', async () => {
+    const { api, click, sendText, stores } = await setup()
+    await sendText('25')
+    await click(ADD_SPLIT)
+    await sendText('Beer 5')
+    await click('Food')
+    await click(ADD_SPLIT) // summary → prompt
+    await click(CANCEL)
+    expect(text(last(api, 'editMessageText'))).toContain('nothing was stored')
+    expect(stores).toHaveLength(0)
+  })
+
+  // review: a summary left over from an earlier flow can be clicked while this one has no split yet
+  it('Create with zero finished splits: toast only, no API call, the flow stays alive', async () => {
+    const { api, click, sendText, stores } = await setup()
+    await sendText('25')
+    await click(ADD_SPLIT)
+    await click(CREATE) // the first prompt carries Create too (one static keyboard)
+    expect(stores).toHaveLength(0)
+    // the menu lib sends its own empty answerCallbackQuery after the handler: find ours
+    const toast = api
+      .getOutgoingRequests()
+      .find((r) => r.method === 'answerCallbackQuery' && (r.payload as { text?: string }).text)
+    expect(toast && (toast.payload as { text?: string }).text).toContain('Add at least one split')
+    await sendText('Beer 5') // still in split mode
+    expect(stores).toHaveLength(0)
+    expect(text(last(api, 'sendMessage'))).toContain('(split 1)')
+  })
+
+  it('garbage while the group is open → retry hint, nothing stored, flow alive', async () => {
     const { api, click, sendText, stores } = await setup()
     await sendText('25')
     await click(ADD_SPLIT)
@@ -148,7 +246,7 @@ describe('multi-split creation (issue #56)', () => {
     expect(buttonLabels(last(api, 'sendMessage'))).toContain('Food') // still in the flow
   })
 
-  it('Create while a split prompt is pending submits the completed splits and ends the flow', async () => {
+  it('Create while a ➕ prompt is pending submits the finished splits and ends the flow', async () => {
     const { click, sendText, stores, firefly } = await setup()
     await sendText('25')
     await click(ADD_SPLIT)
@@ -166,18 +264,7 @@ describe('multi-split creation (issue #56)', () => {
       await firefly.listTransactions('withdrawal' as never, '2000-01-01', '2999-12-31'),
     ).toHaveLength(2)
   })
-
-  it('stale Create after the flow ended → clean error edit, no store', async () => {
-    const { api, bot, click, sendText, stores } = await setup()
-    await sendText('25')
-    await click(ADD_SPLIT)
-    await sendText('Beer 5')
-    await click('Food')
-    await bot.handleUpdate(generateMessageUpdate('Stuff 9')) // a new add wins: txnFlow cleared
-    await click(CREATE)
-    const edit = last(api, 'editMessageText')
-    expect(text(edit)).toBe(ERROR_REPLY)
-    expect(keyboard(edit)).toEqual([])
-    expect(stores).toHaveLength(1) // only the quick one
-  })
+  // (a stale Create can now only come from the 24h session TTL: Create and
+  // Cancel both replace the keyboard, and a group claims every text — so the
+  // staleFlowExit guard in the handler has no reachable unit scenario left)
 })

@@ -116,6 +116,25 @@ describe.skipIf(!available)('transactions (e2e, real redis)', () => {
     expect(kb.flat()).toHaveLength(0) // multi-split record: no Edit button (PR #84 guard)
   })
 
+  // review fix: split mode always has a way out that stores nothing
+  it('✖ Cancel round-trip through redis: nothing stored, text input freed', async () => {
+    const { api, click, send } = await makeBot()
+    await send('12')
+    await click('➕ Add split')
+    await click('✖ Cancel')
+    const cancelled = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    expect((cancelled.payload as any).text).toContain('nothing was stored')
+    await send('Beer 5') // a fresh quick transaction, not a split
+    const reply = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'sendMessage')
+      .at(-1)!
+    expect((reply.payload as any).text).toContain('Beer')
+  })
+
   it('transfer with foreign amount: full submenu walk + typed amount + prompt deletion', async () => {
     const { api, bot, click, send } = await makeBot()
     await send('100')

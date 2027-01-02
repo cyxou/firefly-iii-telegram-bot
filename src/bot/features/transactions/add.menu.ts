@@ -4,7 +4,7 @@ import { twoColumnRange } from '#root/bot/helpers/menu.js'
 import { TransactionTypeProperty } from '#root/lib/firefly/service.js'
 import { buildSplit } from './create.js'
 import { showRecord, staleFlowExit } from './record.js'
-import { showSplitSummary, startSplitGroup } from './split.menu.js'
+import { showSplitSummary, startSplitGroup, txnSplitsMenu } from './split.menu.js'
 import {
   newDepositMenu,
   newDepositTargetMenu,
@@ -114,8 +114,11 @@ export const addTransactionMenu = new Menu<Context>('add-transaction')
     },
   )
   .row()
-  // issue #56: opt-in to a split group; single-split adds stay one click shorter
-  .text((c) => c.i18n.t('labels.ADD_SPLIT'), startSplitGroup)
+  // issue #56: opt-in to a split group; single-split adds stay one click shorter.
+  // A submenu (not a plain button): a Menu in reply_markup is rendered only by
+  // a menu tree UPSTREAM of the running handler, so the nav injection is the way
+  // txn-splits reaches this message (registered below, markup-less edit inside).
+  .submenu((c) => c.i18n.t('labels.ADD_SPLIT'), 'txn-splits', startSplitGroup)
   .row()
   .text('🔙', (ctx) => ctx.deleteMessage())
 
@@ -147,7 +150,7 @@ async function storeWithdrawal(ctx: Context, categoryId: string | null) {
   return showRecord(ctx, tr, true)
 }
 
-addTransactionMenu.register([newDepositMenu, newTransferMenu])
+addTransactionMenu.register([newDepositMenu, newTransferMenu, txnSplitsMenu]) // txn-splits: its Add-split submenu (issue #56)
 newDepositMenu.register(newDepositTargetMenu)
 newTransferMenu.register(newTransferTargetMenu)
 newTransferTargetMenu.register(txnForeignMenu)

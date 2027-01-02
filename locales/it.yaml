@@ -244,6 +244,8 @@ transactions:
       ↔️ Trasferimento *${amount}* *${currency}* dal conto *${source}* al conto *${destination}*${foreignAmount ? " (" + foreignAmount + " " + foreignCurrencySymbol + ")" : ''}${category ? ' Nella categoria *' + category + '*' : ''}
     selectCategory: In che categoria aggiungere *${amount}*?
     splitPrompt: "Scrivi l'importo e una descrizione facoltativa per la divisione ${n}, ad es. `Birra 5`:"
+    splitNoneYet: Aggiungi prima almeno una divisione.
+    splitCancelled: ✖ Transazione suddivisa annullata, non è stato salvato nulla.
     splitPickCategory: 'In che categoria aggiungere *${amount}* (divisione ${n})?'
     splitSummary: >
       🧾 Transazione suddivisa — *${sum}* dei *${total}* digitati (${count} divisioni):

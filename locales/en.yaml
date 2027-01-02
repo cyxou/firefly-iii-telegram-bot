@@ -249,6 +249,8 @@ transactions:
       ↔️ Transfer *${amount}* *${currency}* from account *${source}* to account *${destination}*${foreignAmount ? " (" + foreignAmount + " " + foreignCurrencySymbol + ")" : ''}${category ? ' to category *' + category + '*' : ''}
     selectCategory: In which category to add *${amount}*?
     splitPrompt: 'Type in the amount and an optional description for split ${n}, e.g. `Beer 5`:'
+    splitNoneYet: Add at least one split first.
+    splitCancelled: ✖ Split transaction cancelled, nothing was stored.
     splitPickCategory: 'In which category to add *${amount}* (split ${n})?'
     splitSummary: >
       🧾 Split transaction — *${sum}* of the *${total}* you typed (${count} split(s)):

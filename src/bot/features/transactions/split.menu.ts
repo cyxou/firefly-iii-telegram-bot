@@ -8,11 +8,14 @@ import { appendCategoryPicker, onCategorySelected, onCategorySkipped } from './a
 import { buildSplit } from './create.js'
 import { showRecord, staleFlowExit } from './record.js'
 
-// Multi-split creation (issue #56). Opt-in from the add-flow category picker:
-// every split is typed `description amount` (the quick-add syntax) and gets its
-// own category pick; the summary message is edited in place and Create submits
-// the whole group in ONE store call. Withdrawals only: the deposit/transfer
-// paths store at once (per-split accounts / foreign amounts are out of scope).
+// Multi-split creation (issue #56). Opt-in from the add-flow category picker.
+// While a group is open the router sends EVERY text here, so a split is typed
+// `description amount` (quick-add syntax) with or without pressing ➕ first —
+// ➕ is only the prompt. Each split gets its own category pick; the summary
+// message is edited in place; Create submits the whole group in ONE store call;
+// ✖ Cancel leaves without storing anything. Withdrawals only: the
+// deposit/transfer paths store at once (per-split accounts / foreign amounts
+// are out of scope).
 
 /** Prompt for the next split's `description amount`. The caller owns the keyboard. */
 export function splitPromptText(ctx: Context): string {
@@ -50,8 +53,7 @@ export const txnSplitsMenu = new Menu<Context>('txn-splits')
     async (ctx) => {
       const flow = ctx.session.txnFlow
       if (!flow?.splitGroup) return staleFlowExit(ctx)
-      flow.step = 'split_amount'
-      // markup-less on purpose: the menu lib re-injects this keyboard into the edit, so Create remains the way out
+      // markup-less on purpose: the menu lib re-injects this keyboard into the edit (Cancel stays reachable)
       return ctx.editMessageText(splitPromptText(ctx), { parse_mode: 'Markdown' })
     },
   )
@@ -60,6 +62,11 @@ export const txnSplitsMenu = new Menu<Context>('txn-splits')
     async (ctx) => {
       const flow = ctx.session.txnFlow
       if (!flow?.splitGroup) return staleFlowExit(ctx)
+      // a summary left over from an earlier flow can be clicked while this one has no split yet
+      if (!flow.splitGroup.splits.length) {
+        await ctx.answerCallbackQuery({ text: ctx.i18n.t('transactions.add.splitNoneYet') })
+        return
+      }
       const tr = await ctx.firefly.storeTransaction(
         flow.splitGroup.splits.map((d) => buildSplit(d, TransactionTypeProperty.Withdrawal)),
       )
@@ -67,21 +74,28 @@ export const txnSplitsMenu = new Menu<Context>('txn-splits')
       return showRecord(ctx, tr, true) // the summary message becomes the record
     },
   )
+  // the way out: nothing is stored, the flow is dropped and text input is free again
+  .text((c) => c.i18n.t('labels.CANCEL'), cancelSplitGroup)
+
+async function cancelSplitGroup(ctx: Context) {
+  if (!ctx.session.txnFlow?.splitGroup) return staleFlowExit(ctx)
+  ctx.session.txnFlow = undefined
+  return ctx.editMessageText(ctx.i18n.t('transactions.add.splitCancelled'), {
+    reply_markup: { inline_keyboard: [] },
+  })
+}
 
 /** First split of the group (the flow's own draft has no description prompt). */
 export async function startSplitGroup(ctx: Context) {
   const flow = ctx.session.txnFlow
   if (!flow) return staleFlowExit(ctx)
   flow.splitGroup = { total: flow.draft.amount, splits: [] }
-  flow.step = 'split_amount'
-  // explicit empty keyboard: the picker's buttons must not survive the edit
-  return ctx.editMessageText(splitPromptText(ctx), {
-    parse_mode: 'Markdown',
-    reply_markup: { inline_keyboard: [] },
-  })
+  // markup-less on purpose: this runs as the Add-split submenu middleware, so
+  // the menu lib injects txn-splits (the one static keyboard of split mode)
+  return ctx.editMessageText(splitPromptText(ctx), { parse_mode: 'Markdown' })
 }
 
-/** The split typed in the prompt: `description amount`, like a quick add. */
+/** Any text typed while the group is open: `description amount`, like a quick add. */
 export async function handleSplitAmount(ctx: Context) {
   const flow = ctx.session.txnFlow!
   const parsed = parseTransactionMessage(ctx.msg?.text ?? '')
@@ -96,7 +110,6 @@ export async function handleSplitAmount(ctx: Context) {
     destAccount: null, // slow-mode parity: Firefly infers the destination
     categoryId: null,
   }
-  flow.step = undefined
   return ctx.reply(
     ctx.i18n.t('transactions.add.splitPickCategory', {
       amount: String(amount),

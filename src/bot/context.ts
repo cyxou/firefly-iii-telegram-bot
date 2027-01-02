@@ -33,12 +33,16 @@ export interface SplitGroup {
   summaryMessage?: { chatId: number; messageId: number }
 }
 export interface TxnFlowState {
-  step?: 'foreign_amount' | 'split_amount'
+  step?: 'foreign_amount'
   draft: TxnDraft
   categoryPage?: number
   /** foreign-amount prompt to delete once the text lands (plain ids, never a closure) */
   promptMessage?: { chatId: number; messageId: number }
-  /** defined = split mode (withdrawal group); the deposit/transfer paths store at once and never set it */
+  /**
+   * Defined = a split group is under construction. Every text message is then a
+   * split (router keys on this, not on a step), so no typed text can become a
+   * separate transaction or discard the group; ✖ Cancel is the way out.
+   */
   splitGroup?: SplitGroup
 }
 
