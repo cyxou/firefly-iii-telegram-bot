@@ -111,4 +111,3 @@ export function startHealthServer(deps: HealthServerDeps) {
   deps.logger.info({ port: server.port }, 'Health endpoints listening')
   return server
 }
-

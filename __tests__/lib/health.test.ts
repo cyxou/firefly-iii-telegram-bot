@@ -183,6 +183,16 @@ describe('config: HEALTH_PORT / HEALTH_STALE_FETCH_SEC', () => {
     expect(c.healthStaleFetchSec).toBe(90)
   })
 
+  it('an empty value behaves as unset (a k8s env or .env line with no value)', () => {
+    const c = createConfig({
+      BOT_TOKEN: '123456:ABCdef',
+      HEALTH_PORT: '',
+      HEALTH_STALE_FETCH_SEC: '',
+    })
+    expect(c.healthPort).toBeUndefined()
+    expect(c.healthStaleFetchSec).toBe(90)
+  })
+
   it('parses both, and rejects a bad port or threshold', () => {
     const c = createConfig({
       BOT_TOKEN: '123456:ABCdef',
