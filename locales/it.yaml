@@ -246,6 +246,7 @@ transactions:
     splitPrompt: "Scrivi l'importo e una descrizione facoltativa per la divisione ${n}, ad es. `Birra 5`:"
     splitNoneYet: Aggiungi prima almeno una divisione.
     splitCancelled: ✖ Transazione suddivisa annullata, non è stato salvato nulla.
+    splitOver: Questa transazione suddivisa è già stata completata o è scaduta.
     splitPickCategory: 'In che categoria aggiungere *${amount}* (divisione ${n})?'
     splitSummary: >
       🧾 Transazione suddivisa — *${sum}* dei *${total}* digitati (${count} divisioni):

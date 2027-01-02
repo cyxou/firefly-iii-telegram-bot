@@ -10,9 +10,10 @@ import { handleSplitAmount } from './split.menu.js'
 
 // Keyed on this flow's OWN session field — flows cannot re-point each other.
 // A group under construction claims ALL text (issue #56): typed text is a split,
-// never a new transaction that would silently discard the group.
+// never a new transaction that would silently discard the group. Text only: a
+// sticker or photo is not "a bad amount" and falls through like in any other flow.
 export const transactionsRouter = new Router<Context>((ctx) =>
-  ctx.session.txnFlow?.splitGroup ? 'split_amount' : ctx.session.txnFlow?.step,
+  ctx.has(':text') && ctx.session.txnFlow?.splitGroup ? 'split_amount' : ctx.session.txnFlow?.step,
 )
 
 transactionsRouter.route('foreign_amount', async (ctx) => {

@@ -137,12 +137,13 @@ async function storeWithdrawal(ctx: Context, categoryId: string | null) {
   const flow = ctx.session.txnFlow
   if (!flow) return staleFlowExit(ctx)
   // split mode (issue #56): park the split, nothing is stored until Create.
-  // A split parks at most once: a second still-visible picker for the same
-  // draft (the user typed another split before picking) is stale — checked
-  // BEFORE touching draft, which may already be parked by reference.
+  // Only the picker sent for the current draft may park it (split.menu.ts
+  // handleSplitAmount) — checked BEFORE touching draft, which may already be
+  // parked: a second click on a consumed picker, or one left over from an
+  // earlier typed split, is stale.
   if (flow.splitGroup) {
-    if (!flow.splitGroup.awaitingCategory) return staleFlowExit(ctx)
-    flow.splitGroup.awaitingCategory = false
+    if (ctx.msg?.message_id !== flow.splitGroup.pickerMessageId) return staleFlowExit(ctx)
+    flow.splitGroup.pickerMessageId = undefined
     flow.draft.categoryId = categoryId
     flow.splitGroup.splits.push({ ...flow.draft }) // a copy: later steps never mutate a parked split
     await ctx.deleteMessage() // the picker; the summary message is the anchor

@@ -8,6 +8,11 @@ import { appendCategoryPicker, onCategorySelected, onCategorySkipped } from './a
 import { buildSplit } from './create.js'
 import { showRecord, staleFlowExit } from './record.js'
 
+/** The Telegram 400s that only mean "skip this call" (GrammyError and the test mock alike). */
+const is400 = (err: unknown, description: string) =>
+  (err as { error_code?: number }).error_code === 400 &&
+  (err as { description?: string }).description?.includes(description)
+
 // Multi-split creation (issue #56). Opt-in from the add-flow category picker.
 // While a group is open the router sends EVERY text here, so a split is typed
 // `description amount` (quick-add syntax) with or without pressing ➕ first —
@@ -51,17 +56,15 @@ export const txnSplitsMenu = new Menu<Context>('txn-splits')
   .text(
     (c) => c.i18n.t('labels.ADD_SPLIT'),
     async (ctx) => {
-      const flow = ctx.session.txnFlow
-      if (!flow?.splitGroup) return staleFlowExit(ctx)
-      // markup-less on purpose: the menu lib re-injects this keyboard into the edit (Cancel stays reachable)
-      return ctx.editMessageText(splitPromptText(ctx), { parse_mode: 'Markdown' })
+      if (!ctx.session.txnFlow?.splitGroup) return splitOver(ctx)
+      return showSplitPrompt(ctx)
     },
   )
   .text(
     (c) => c.i18n.t('labels.CREATE_TRANSACTION'),
     async (ctx) => {
       const flow = ctx.session.txnFlow
-      if (!flow?.splitGroup) return staleFlowExit(ctx)
+      if (!flow?.splitGroup) return splitOver(ctx)
       // a summary left over from an earlier flow can be clicked while this one has no split yet
       if (!flow.splitGroup.splits.length) {
         await ctx.answerCallbackQuery({ text: ctx.i18n.t('transactions.add.splitNoneYet') })
@@ -78,21 +81,39 @@ export const txnSplitsMenu = new Menu<Context>('txn-splits')
   .text((c) => c.i18n.t('labels.CANCEL'), cancelSplitGroup)
 
 async function cancelSplitGroup(ctx: Context) {
-  if (!ctx.session.txnFlow?.splitGroup) return staleFlowExit(ctx)
+  if (!ctx.session.txnFlow?.splitGroup) return splitOver(ctx)
   ctx.session.txnFlow = undefined
   return ctx.editMessageText(ctx.i18n.t('transactions.add.splitCancelled'), {
     reply_markup: { inline_keyboard: [] },
   })
 }
 
-/** First split of the group (the flow's own draft has no description prompt). */
+/**
+ * A keyboard of a group that is gone: Create/Cancel already consumed it (a
+ * double-tap lands here) or the 24h TTL dropped the group. Toast only — an
+ * edit would overwrite the record the first tap just rendered.
+ */
+function splitOver(ctx: Context) {
+  return ctx.answerCallbackQuery({ text: ctx.i18n.t('transactions.add.splitOver') })
+}
+
+/** Prompt for the next split. Markup-less on purpose: the menu lib injects txn-splits (Cancel stays reachable). */
+async function showSplitPrompt(ctx: Context) {
+  try {
+    await ctx.editMessageText(splitPromptText(ctx), { parse_mode: 'Markdown' })
+  } catch (err) {
+    // a double-tap re-sends the identical prompt: not an error, nothing to do
+    if (!is400(err, 'message is not modified')) throw err
+  }
+}
+
+/** Opt-in from the add-flow picker; ➕ on an older picker only re-shows the prompt. */
 export async function startSplitGroup(ctx: Context) {
   const flow = ctx.session.txnFlow
   if (!flow) return staleFlowExit(ctx)
-  flow.splitGroup = { total: flow.draft.amount, splits: [] }
-  // markup-less on purpose: this runs as the Add-split submenu middleware, so
-  // the menu lib injects txn-splits (the one static keyboard of split mode)
-  return ctx.editMessageText(splitPromptText(ctx), { parse_mode: 'Markdown' })
+  // never reset: an older add-flow picker must not discard the parked splits
+  if (!flow.splitGroup) flow.splitGroup = { total: flow.draft.amount, splits: [] }
+  return showSplitPrompt(ctx)
 }
 
 /** Any text typed while the group is open: `description amount`, like a quick add. */
@@ -110,14 +131,16 @@ export async function handleSplitAmount(ctx: Context) {
     destAccount: null, // slow-mode parity: Firefly infers the destination
     categoryId: null,
   }
-  flow.splitGroup!.awaitingCategory = true // this picker may park the split; older ones are stale
-  return ctx.reply(
+  flow.categoryPage = 1 // every split starts on page 1
+  const picker = await ctx.reply(
     ctx.i18n.t('transactions.add.splitPickCategory', {
       amount: String(amount),
       n: flow.splitGroup!.splits.length + 1,
     }),
     { parse_mode: 'Markdown', reply_markup: splitCategoryMenu },
   )
+  // only this message may park the split; older pickers are stale (add.menu.ts)
+  flow.splitGroup!.pickerMessageId = picker.message_id
 }
 
 /** Summary of the finished splits — a new message once, then edited in place. */
@@ -133,12 +156,17 @@ export async function showSplitSummary(ctx: Context) {
   })
   const opts = { parse_mode: 'Markdown' as const, reply_markup: txnSplitsMenu }
   const target = group.summaryMessage
-  if (!target) {
-    const msg = await ctx.reply(text, opts)
-    group.summaryMessage = { chatId: msg.chat.id, messageId: msg.message_id }
-    return
+  if (target) {
+    try {
+      return await ctx.api.editMessageText(target.chatId, target.messageId, text, opts)
+    } catch (err) {
+      // the user deleted the summary: post it again — the split is already
+      // parked, and this message is the only one carrying Cancel/Create
+      if (!is400(err, 'message to edit not found')) throw err
+    }
   }
-  return ctx.api.editMessageText(target.chatId, target.messageId, text, opts)
+  const msg = await ctx.reply(text, opts)
+  group.summaryMessage = { chatId: msg.chat.id, messageId: msg.message_id }
 }
 
 function splitLine(n: number, d: TxnDraft, categories: CategoryRead[]) {
