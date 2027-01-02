@@ -154,7 +154,7 @@ describe.skipIf(!available)('transactions (e2e, real redis)', () => {
     const text = (record.payload as any).text as string
     expect(text.match(/Chips/g)).toHaveLength(1)
     expect(text).not.toContain('Beer')
-    expect(text).toContain('3.00') // not 6.00
+    expect(text).toContain('*3*') // one split of 3, not two of 3 (6)
   })
 
   it('transfer with foreign amount: full submenu walk + typed amount + prompt deletion', async () => {
