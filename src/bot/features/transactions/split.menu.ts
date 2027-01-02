@@ -1,0 +1,135 @@
+import type { Context, TxnDraft } from '#root/bot/context.js'
+import type { CategoryRead } from '#root/lib/firefly/service.js'
+import { Menu, MenuRange } from '@grammyjs/menu'
+import { parseAmountInput, parseTransactionMessage } from '#root/bot/helpers/amount.js'
+import { escapeMarkdown } from '#root/bot/helpers/markdown.js'
+import { TransactionTypeProperty } from '#root/lib/firefly/service.js'
+import { appendCategoryPicker, onCategorySelected, onCategorySkipped } from './add.menu.js'
+import { buildSplit } from './create.js'
+import { showRecord, staleFlowExit } from './record.js'
+
+// Multi-split creation (issue #56). Opt-in from the add-flow category picker:
+// every split is typed `description amount` (the quick-add syntax) and gets its
+// own category pick; the summary message is edited in place and Create submits
+// the whole group in ONE store call. Withdrawals only: the deposit/transfer
+// paths store at once (per-split accounts / foreign amounts are out of scope).
+
+/** Prompt for the next split's `description amount`. The caller owns the keyboard. */
+export function splitPromptText(ctx: Context): string {
+  const group = ctx.session.txnFlow!.splitGroup!
+  return ctx.i18n.t('transactions.add.splitPrompt', { n: group.splits.length + 1 })
+}
+
+/**
+ * Category picker for a split of the group: categories + 🔙 only (the 🔙 drops
+ * the picker; the summary message above stays clickable).
+ */
+export const splitCategoryMenu = new Menu<Context>('txn-split-category')
+  .dynamic(async (ctx) => {
+    const range = new MenuRange<Context>()
+    const flow = ctx.session.txnFlow
+    if (!flow) return range
+    await appendCategoryPicker(
+      ctx,
+      range,
+      flow.categoryPage,
+      onCategorySelected,
+      (c, page) => {
+        c.session.txnFlow!.categoryPage = page
+      },
+      onCategorySkipped,
+    )
+    return range
+  })
+  .text('🔙', (ctx) => ctx.deleteMessage())
+
+// Static labels: menu@1.5 re-renders at click time and the hash always matches.
+export const txnSplitsMenu = new Menu<Context>('txn-splits')
+  .text(
+    (c) => c.i18n.t('labels.ADD_SPLIT'),
+    async (ctx) => {
+      const flow = ctx.session.txnFlow
+      if (!flow?.splitGroup) return staleFlowExit(ctx)
+      flow.step = 'split_amount'
+      // markup-less on purpose: the menu lib re-injects this keyboard into the edit, so Create remains the way out
+      return ctx.editMessageText(splitPromptText(ctx), { parse_mode: 'Markdown' })
+    },
+  )
+  .text(
+    (c) => c.i18n.t('labels.CREATE_TRANSACTION'),
+    async (ctx) => {
+      const flow = ctx.session.txnFlow
+      if (!flow?.splitGroup) return staleFlowExit(ctx)
+      const tr = await ctx.firefly.storeTransaction(
+        flow.splitGroup.splits.map((d) => buildSplit(d, TransactionTypeProperty.Withdrawal)),
+      )
+      ctx.session.txnFlow = undefined
+      return showRecord(ctx, tr, true) // the summary message becomes the record
+    },
+  )
+
+/** First split of the group (the flow's own draft has no description prompt). */
+export async function startSplitGroup(ctx: Context) {
+  const flow = ctx.session.txnFlow
+  if (!flow) return staleFlowExit(ctx)
+  flow.splitGroup = { total: flow.draft.amount, splits: [] }
+  flow.step = 'split_amount'
+  // explicit empty keyboard: the picker's buttons must not survive the edit
+  return ctx.editMessageText(splitPromptText(ctx), {
+    parse_mode: 'Markdown',
+    reply_markup: { inline_keyboard: [] },
+  })
+}
+
+/** The split typed in the prompt: `description amount`, like a quick add. */
+export async function handleSplitAmount(ctx: Context) {
+  const flow = ctx.session.txnFlow!
+  const parsed = parseTransactionMessage(ctx.msg?.text ?? '')
+  const amount = parsed && parseAmountInput(parsed.amount)
+  if (!amount) return ctx.reply(ctx.i18n.t('transactions.edit.badAmountTyped')) // stay in flow, retry
+  const prev = flow.draft // type, date and source account are the group's, taken from the flow's draft
+  flow.draft = {
+    amount: String(amount),
+    date: prev.date,
+    description: parsed!.description ?? 'N/A',
+    sourceAccount: prev.sourceAccount,
+    destAccount: null, // slow-mode parity: Firefly infers the destination
+    categoryId: null,
+  }
+  flow.step = undefined
+  return ctx.reply(
+    ctx.i18n.t('transactions.add.splitPickCategory', {
+      amount: String(amount),
+      n: flow.splitGroup!.splits.length + 1,
+    }),
+    { parse_mode: 'Markdown', reply_markup: splitCategoryMenu },
+  )
+}
+
+/** Summary of the finished splits — a new message once, then edited in place. */
+export async function showSplitSummary(ctx: Context) {
+  const group = ctx.session.txnFlow!.splitGroup!
+  // category names for the display (fetch-per-render is accepted, see picker)
+  const categories = await ctx.firefly.listCategories()
+  const text = ctx.i18n.t('transactions.add.splitSummary', {
+    count: group.splits.length,
+    sum: group.splits.reduce((sum, d) => sum + Number.parseFloat(d.amount), 0).toFixed(2),
+    total: group.total,
+    splits: group.splits.map((d, i) => splitLine(i + 1, d, categories)).join('\n'),
+  })
+  const opts = { parse_mode: 'Markdown' as const, reply_markup: txnSplitsMenu }
+  const target = group.summaryMessage
+  if (!target) {
+    const msg = await ctx.reply(text, opts)
+    group.summaryMessage = { chatId: msg.chat.id, messageId: msg.message_id }
+    return
+  }
+  return ctx.api.editMessageText(target.chatId, target.messageId, text, opts)
+}
+
+function splitLine(n: number, d: TxnDraft, categories: CategoryRead[]) {
+  const description =
+    d.description && d.description !== 'N/A' ? ` ${escapeMarkdown(d.description)}` : ''
+  const category = categories.find((c) => c.id === d.categoryId)?.attributes.name
+  return `${n}. *${Number.parseFloat(d.amount)}*${description}${category ? ` → ${escapeMarkdown(category)}` : ''}`
+}

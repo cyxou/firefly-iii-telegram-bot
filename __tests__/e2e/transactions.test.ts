@@ -93,6 +93,29 @@ describe.skipIf(!available)('transactions (e2e, real redis)', () => {
     expect((edit.payload as any).text).toContain('Food')
   })
 
+  // issue #56: the split-group state (splitGroup + split_amount step) lives in
+  // the redis session across text and callback updates
+  it('split group round-trip through redis: two typed splits → one record, no Edit button', async () => {
+    const { api, click, send } = await makeBot()
+    await send('12')
+    await click('➕ Add split')
+    await send('Beer 5')
+    await click('Food')
+    await click('➕ Add split')
+    await send('Snacks 7')
+    await click('Food')
+    await click('✅ Create')
+    const edit = api
+      .getOutgoingRequests()
+      .filter((r) => r.method === 'editMessageText')
+      .at(-1)!
+    expect((edit.payload as any).text).toContain('Beer')
+    expect((edit.payload as any).text).toContain('Snacks')
+    expect((edit.payload as any).text).toContain('12.00')
+    const kb = ((edit.payload as any).reply_markup.inline_keyboard ?? []) as unknown[]
+    expect(kb.flat()).toHaveLength(0) // multi-split record: no Edit button (PR #84 guard)
+  })
+
   it('transfer with foreign amount: full submenu walk + typed amount + prompt deletion', async () => {
     const { api, bot, click, send } = await makeBot()
     await send('100')

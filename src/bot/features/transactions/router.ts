@@ -6,6 +6,7 @@ import { ResourceNotFoundError } from '#root/lib/errors.js'
 import { buildSplit } from './create.js'
 import { applyTransactionUpdate, endTextPrompt } from './edit.menu.js'
 import { showRecord } from './record.js'
+import { handleSplitAmount } from './split.menu.js'
 
 // Keyed on this flow's OWN session field — flows cannot re-point each other.
 export const transactionsRouter = new Router<Context>((ctx) => ctx.session.txnFlow?.step)
@@ -21,6 +22,9 @@ transactionsRouter.route('foreign_amount', async (ctx) => {
   ctx.session.txnFlow = undefined
   return showRecord(ctx, tr, false)
 })
+
+// next split of a group (issue #56): the text is a split, never a new transaction
+transactionsRouter.route('split_amount', handleSplitAmount)
 
 transactionsRouter.otherwise((_ctx, next) => next())
 

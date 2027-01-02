@@ -11,7 +11,24 @@ type Translate = (key: string, params?: Record<string, unknown>) => string
 // through escapeMarkdown: '_' in a description/account name is legal and
 // otherwise Telegram-400s the whole message.
 export function formatTransaction(tr: TransactionRead, t: Translate): string {
-  const split = tr.attributes.transactions![0]!
+  const splits = tr.attributes.transactions!
+  const split = splits[0]!
+  // a split group (issue #56): every split, and the group total — not split[0]'s amount
+  if (splits.length > 1) {
+    return t('transactions.add.splitGroupMessage', {
+      date: dayjs(split.date).format('LLL'),
+      count: splits.length,
+      total: splits.reduce((sum, s) => sum + Number.parseFloat(s.amount), 0).toFixed(2),
+      splits: splits
+        .map(
+          (s, i) =>
+            `${i + 1}. *${Number.parseFloat(s.amount)}* ${s.currency_symbol ?? ''}${s.description && s.description !== 'N/A' ? ` ${escapeMarkdown(s.description)}` : ''}${s.category_name ? ` → *${escapeMarkdown(s.category_name)}*` : ''}`,
+        )
+        .join('\n'),
+      source: escapeMarkdown(split.source_name ?? ''),
+      destination: escapeMarkdown(split.destination_name ?? ''),
+    })
+  }
   const key =
     split.type === 'withdrawal'
       ? 'transactions.add.withdrawalMessage'
@@ -43,9 +60,12 @@ export function staleFlowExit(ctx: Context) {
  * Show a created/updated transaction with the record menu (Phase 4: ✏️ Edit).
  * `edit` swaps the flow's menu message into the record. recordTrId feeds the
  * Edit button's payload (v1 currentTransaction parity — skipped when absent).
+ * A split group gets no Edit button at all: applyTransactionUpdate refuses
+ * multi-split edits (PR #84), so the button would only ever show the refusal.
  */
 export async function showRecord(ctx: Context, tr: TransactionRead, edit: boolean) {
-  ctx.session.recordTrId = tr.id
+  // cleared, not just skipped: a stale id from an earlier record would otherwise render a mis-targeted button
+  ctx.session.recordTrId = (tr.attributes.transactions?.length ?? 0) > 1 ? undefined : tr.id
   const text = formatTransaction(tr, (key, params) => ctx.i18n.t(key, params as never))
   return edit
     ? ctx.editMessageText(text, { parse_mode: 'Markdown', reply_markup: recordMenu })

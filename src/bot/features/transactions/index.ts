@@ -8,6 +8,7 @@ import { showTransactions, transactionsMenu } from './list.menu.js'
 import { openAssetAccountsMenu } from './open-accounts.menu.js'
 import { recordMenu } from './record.menu.js'
 import { editRouter, transactionsRouter } from './router.js'
+import { splitCategoryMenu, txnSplitsMenu } from './split.menu.js'
 
 export const transactionsFeature = new Composer<Context>()
 
@@ -17,6 +18,8 @@ recordMenu.register([editTransactionMenu, txnDeleteConfirmMenu])
 
 transactionsFeature.use(recordMenu)
 transactionsFeature.use(addTransactionMenu)
+transactionsFeature.use(txnSplitsMenu)
+transactionsFeature.use(splitCategoryMenu)
 transactionsFeature.use(transactionsMenu)
 transactionsFeature.use(openAssetAccountsMenu)
 // routers ABOVE the text handler: the foreign-amount / edit-prompt texts are

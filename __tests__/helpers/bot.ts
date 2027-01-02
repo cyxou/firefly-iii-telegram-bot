@@ -491,15 +491,14 @@ export function createTestFireflyService(
         id: String(nextTransactionId++),
         type: 'transaction',
         attributes: {
-          transactions: [
-            {
-              ...split,
-              source_name: nameOf(split.source_id),
-              destination_name: nameOf(split.destination_id),
-              category_name: categoryName(split.category_id),
-              currency_symbol: '$',
-            },
-          ],
+          // a split group comes in as an array (issue #56) — one group, N journals
+          transactions: (Array.isArray(split) ? split : [split]).map((s) => ({
+            ...s,
+            source_name: nameOf(s.source_id),
+            destination_name: nameOf(s.destination_id),
+            category_name: categoryName(s.category_id),
+            currency_symbol: '$',
+          })),
         },
       } as unknown as TransactionRead
       transactions.push(read)

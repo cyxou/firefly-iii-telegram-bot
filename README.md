@@ -198,6 +198,7 @@ More info [here](https://docs.earthly.dev/docs/guides/multi-platform).
 - [x] Add JSON database for persistence (used @grammyjs/storage-file)
 - [x] Add date picker when editing transaction (adopt https://github.com/VDS13/telegram-inline-calendar)
 - [x] Migrate from home grown Mapper to Grammy's Menu plugin (partially done)
+- [x] Add multiple transaction splits
 - [ ] Add tags support
 
 ## Open API Code Generation
@@ -225,8 +226,10 @@ which is hard-coded in `codegen` npm task.
 
 ## Known bugs and limitations
 
-- No support for multiple transaction splits. It is assumed that transactions
-  consist of only one transaction split.
+- Split transactions can be created (type an amount, pick _➕ Add split_, then
+  every split as `description amount` with its own category) but not edited from
+  the bot: a split group has no Edit button and the list shows it as one row
+  with the group total. Split deposits and transfers are not supported yet.
 - Looks like for a brand new user account the built-in "(cash)" account is
   created upon first creation of a transaction via the Firefly UI. Until that
   built-in "(cash)" account is created, the default Expense account will be an

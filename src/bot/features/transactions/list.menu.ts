@@ -107,15 +107,18 @@ function listMarkdown(
   // v1: per-currency running sum, |x| on display; transfer view shows none
   const sums: Record<string, number> = {}
   const rows = [...transactions].reverse().flatMap((item) => {
-    const split = item.attributes.transactions?.[0]
+    const splits = item.attributes.transactions ?? []
+    const split = splits[0]
     if (!split) return []
+    // a split group is ONE row with the group total (issue #56), so the SUM matches Firefly
+    const amount = splits.reduce((sum, s) => sum + Number.parseFloat(s.amount), 0)
     const currency = split.currency_symbol || '💲'
-    sums[currency] = (sums[currency] ?? 0) + Number.parseFloat(split.amount)
+    sums[currency] = (sums[currency] ?? 0) + amount
     return [
       [
         dayjs(split.date).format('LT'),
-        split.description ?? '',
-        `${Number.parseFloat(split.amount).toFixed(2)} ${split.currency_symbol ?? ''}`,
+        groupDescription(splits),
+        `${amount.toFixed(2)} ${split.currency_symbol ?? ''}`,
       ],
     ]
   })
@@ -145,4 +148,11 @@ function listMarkdown(
     day: dayjs(date).format('LL'),
     transactions: table,
   })
+}
+
+/** 'Groceries, Beer' for a split group; the split's own description otherwise. */
+function groupDescription(splits: NonNullable<TransactionRead['attributes']['transactions']>) {
+  if (splits.length === 1) return splits[0]!.description ?? ''
+  const names = [...new Set(splits.map((s) => s.description ?? ''))].filter((d) => d && d !== 'N/A')
+  return names.join(', ') || 'N/A'
 }

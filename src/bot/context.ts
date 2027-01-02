@@ -24,12 +24,22 @@ export interface TxnDraft {
   categoryId?: string | null
   foreignAmount?: string
 }
+/** A split group being built (issue #56): `draft` is the split in progress, these are the finished ones. */
+export interface SplitGroup {
+  /** the amount that opened the flow — display hint only, never enforced */
+  total: string
+  splits: TxnDraft[]
+  /** the summary message, edited in place (plain ids, never a closure) */
+  summaryMessage?: { chatId: number; messageId: number }
+}
 export interface TxnFlowState {
-  step?: 'foreign_amount'
+  step?: 'foreign_amount' | 'split_amount'
   draft: TxnDraft
   categoryPage?: number
   /** foreign-amount prompt to delete once the text lands (plain ids, never a closure) */
   promptMessage?: { chatId: number; messageId: number }
+  /** defined = split mode (withdrawal group); the deposit/transfer paths store at once and never set it */
+  splitGroup?: SplitGroup
 }
 
 export interface EditFlowState {

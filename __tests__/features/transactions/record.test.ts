@@ -5,12 +5,12 @@ import { i18n } from '#root/bot/i18n.js'
 
 const t = (key: string, params?: Record<string, unknown>) => i18n.t('en', key, params as never)
 
-function txn(split: Record<string, unknown>): TransactionRead {
+function txn(...splits: Record<string, unknown>[]): TransactionRead {
   return {
     id: '19',
     type: 'transaction',
     attributes: {
-      transactions: [split],
+      transactions: splits,
     },
   } as unknown as TransactionRead
 }
@@ -69,6 +69,30 @@ describe('formatTransaction', () => {
     )
     expect(text).toContain('Checking')
     expect(text).not.toContain('N/A')
+  })
+
+  // issue #56 / epic ewm piece 2: a split group shows every split and the group total
+  it('multi-split group lists every split with the group total', () => {
+    const split = {
+      type: 'withdrawal',
+      currency_symbol: '$',
+      date: '2026-10-22T10:00:00+00:00',
+      source_name: 'Checking',
+      destination_name: 'Cash wallet',
+    }
+    const text = formatTransaction(
+      txn(
+        { ...split, amount: '10', description: 'Groceries', category_name: 'Food' },
+        { ...split, amount: '5.5', description: 'Beer_1', category_name: undefined },
+      ),
+      t,
+    )
+    expect(text).toContain('Groceries')
+    expect(text).toContain('Food')
+    expect(text).toContain('Beer\\_1') // user values escaped (legacy Markdown)
+    expect(text).toContain('15.5') // 10 + 5.5, not the first split's amount
+    expect(text).toContain('2')
+    expect(text).toContain('Checking → Cash wallet')
   })
 
   it('transfer message with foreign amount', () => {
